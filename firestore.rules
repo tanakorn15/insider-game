@@ -1,0 +1,81 @@
+rules_version = '2';
+
+// =============================================================================
+// Assumed Data Model — Insider Party Game (Database: "insider-db")
+// =============================================================================
+//
+// Architecture:
+//   Server-authoritative Next.js + Vercel API routes perform ALL mutations
+//   using `firebase-admin` (which bypasses Security Rules). Clients have NO
+//   Firebase Auth login and only subscribe to a single public room document
+//   by exact `roomCode` via `onSnapshot`.
+//
+// Collection: rooms
+// Document ID: {roomCode} (4-6 character room code)
+// Fields (public, non-PII game state only):
+//   - roomCode: string (4-6 chars) - Room identifier
+//   - phase: string - Current game phase (e.g. lobby, role_reveal, questioning,
+//     voting, results)
+//   - players: list<map> - Public player list (playerId, displayName, isMaster,
+//     etc. — MUST NOT contain playerTokens, emails, or other PII/secrets)
+//   - masterId: string - Public playerId of the current Master
+//   - timer: map - Public countdown state
+//   - qaHistory: list<map> - Public Master answers (Yes/No/Don't Know)
+//   - revealedResult: map (optional) - Publicly revealed word/insider/tallies
+//     only after the round concludes
+//   - createdAt / updatedAt: timestamp - Server-managed timestamps
+// Access:
+//   - Direct document `get` only (for onSnapshot by exact roomCode).
+//   - `list` denied to prevent room enumeration/scraping.
+//   - All client writes (`create`, `update`, `delete`) denied.
+//
+// Subcollection: rooms/{roomCode}/secrets
+// Document ID: {secretId}
+// Fields (server-only sensitive game state):
+//   - secretWord: string - Hidden target word prior to reveal
+//   - insiderId: string - Player ID of the secret Insider
+//   - playerTokens: map - Per-player secret authentication/session tokens
+//   - ballots: map - Individual secret votes cast by players
+// Access:
+//   - Completely locked down (`read, write: if false`). Accessible only via
+//     trusted server-side `firebase-admin` API routes.
+//
+// Security Note (No Mixed Content):
+//   Never store `playerTokens`, unrevealed `secretWord`/`insiderId`, secret
+//   `ballots`, or user PII (email, IP, phone) on `rooms/{roomCode}`.
+// =============================================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // -------------------------------------------------------------------------
+    // Explicit Default-Deny Fallback
+    // -------------------------------------------------------------------------
+    // Denies all reads and writes to any collection or subcollection not
+    // explicitly permitted below.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // -------------------------------------------------------------------------
+    // Public Room Documents: rooms/{roomCode}
+    // -------------------------------------------------------------------------
+    // Clients subscribe directly to a known room document via `onSnapshot`.
+    // Collection queries (`list`) and all client-side mutations (`write`) are
+    // strictly forbidden.
+    match /rooms/{roomCode} {
+      allow get: if true;
+      allow list: if false;
+      allow write: if false;
+
+      // -----------------------------------------------------------------------
+      // Server-Only Secrets Subcollection: rooms/{roomCode}/secrets/{secretId}
+      // -----------------------------------------------------------------------
+      // Holds secretWord, insiderId, playerTokens, and secret ballots.
+      // Clients must never read or write any document in this subcollection.
+      match /secrets/{secretId} {
+        allow read, write: if false;
+      }
+    }
+  }
+}

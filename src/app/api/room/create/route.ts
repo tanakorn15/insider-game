@@ -1,0 +1,92 @@
+import { NextResponse } from "next/server";
+import { getAdminDb } from "@/lib/firebaseAdmin";
+import {
+  PHASE1_DURATION_SEC,
+  generateId,
+  generateRoomCode,
+  generateSecretToken,
+} from "@/lib/gameEngine";
+import type { DeckId, PublicRoomState, SecretRoomState } from "@/lib/types";
+
+export async function POST(req: Request) {
+  try {
+    const body = await req.json();
+    const playerName = String(body?.playerName ?? "").trim().slice(0, 20);
+    const deck = (body?.deck ?? "all") as DeckId;
+
+    if (!playerName) {
+      return NextResponse.json(
+        { error: "กรุณากรอกชื่อเล่นก่อนสร้างห้อง" },
+        { status: 400 }
+      );
+    }
+
+    const db = getAdminDb();
+    let roomCode = generateRoomCode(4);
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const existing = await db.collection("rooms").doc(roomCode).get();
+      if (!existing.exists) break;
+      roomCode = generateRoomCode(4);
+    }
+
+    const playerId = generateId("p");
+    const playerToken = generateSecretToken();
+    const now = Date.now();
+
+    const publicRoom: PublicRoomState = {
+      code: roomCode,
+      status: "lobby",
+      hostId: playerId,
+      deck,
+      caseNumber: 1,
+      masterRotationIndex: 0,
+      players: [
+        {
+          id: playerId,
+          name: playerName,
+          seatIndex: 0,
+          joinedAt: now,
+        },
+      ],
+      masterId: null,
+      guesserId: null,
+      pingedPlayerId: null,
+      pingExpiresAt: 0,
+      phase1DurationSec: PHASE1_DURATION_SEC,
+      phaseStartedAt: 0,
+      phase2DurationSec: 0,
+      skipUsed: false,
+      signals: [],
+      lastSignal: null,
+      voteASubmittedIds: [],
+      voteAResult: null,
+      voteBSubmittedIds: [],
+      voteBCounts: null,
+      tieCandidates: null,
+      verdict: null,
+      usedWords: [],
+      updatedAt: now,
+    };
+
+    const secretRoom: SecretRoomState = {
+      word: "",
+      category: "",
+      masterId: "",
+      insiderId: "",
+      playerTokens: { [playerId]: playerToken },
+      votesA: {},
+      votesB: {},
+    };
+
+    const batch = db.batch();
+    const roomRef = db.collection("rooms").doc(roomCode);
+    batch.set(roomRef, publicRoom);
+    batch.set(roomRef.collection("secrets").doc("current"), secretRoom);
+    await batch.commit();
+
+    return NextResponse.json({ roomCode, playerId, playerToken });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "Failed to create room";
+    return NextResponse.json({ error: message }, { status: 500 });
+  }
+}
