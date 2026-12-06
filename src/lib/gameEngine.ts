@@ -10,6 +10,28 @@ import type {
 
 export const PHASE1_DURATION_SEC = 300;
 const ROOM_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+const BOT_PERSONAS = [
+  "บอท โมจิ",
+  "บอท คิริน",
+  "บอท ลูน่า",
+  "บอท อัตลาส",
+  "บอท เนโกะ",
+  "บอท ไคโตะ",
+  "บอท มิร่า",
+  "บอท เซน",
+];
+
+export function pickNextBotName(players: PublicPlayer[]): string {
+  const existing = new Set(players.map((p) => p.name.toLowerCase()));
+  for (const name of BOT_PERSONAS) {
+    if (!existing.has(name.toLowerCase())) return name;
+  }
+  for (let i = 1; i <= 20; i++) {
+    const candidate = `บอท #${i}`;
+    if (!existing.has(candidate.toLowerCase())) return candidate;
+  }
+  return `บอท ${crypto.randomInt(100, 999)}`;
+}
 
 export function generateRoomCode(length = 4): string {
   let code = "";
@@ -39,16 +61,72 @@ export function assignRoles(
   masterRotationIndex: number,
   masterMode: MasterMode = "rotate"
 ): { masterId: string; insiderId: string } {
-  const count = players.length;
+  const humanPlayers = players.filter((p) => !p.isBot);
+  const masterPool = humanPlayers.length > 0 ? humanPlayers : players;
+  const poolCount = masterPool.length;
   const masterIdx =
     masterMode === "random"
-      ? crypto.randomInt(0, count)
-      : ((masterRotationIndex % count) + count) % count;
-  const masterId = players[masterIdx].id;
+      ? crypto.randomInt(0, poolCount)
+      : ((masterRotationIndex % poolCount) + poolCount) % poolCount;
+  const masterId = masterPool[masterIdx].id;
 
   const others = players.filter((p) => p.id !== masterId);
   const insider = others[crypto.randomInt(0, others.length)];
   return { masterId, insiderId: insider.id };
+}
+
+export function buildBotVotesA(
+  room: PublicRoomState,
+  insiderId: string
+): Record<string, boolean> {
+  const votes: Record<string, boolean> = {};
+  const fastGuess = room.phase2DurationSec > 0 && room.phase2DurationSec <= 60;
+
+  for (const p of room.players) {
+    if (!p.isBot) continue;
+    if (p.id === room.guesserId) {
+      votes[p.id] = false;
+      continue;
+    }
+    if (p.id === insiderId) {
+      votes[p.id] = crypto.randomInt(0, 100) < 60;
+    } else {
+      const suspectChance = fastGuess ? 45 : 28;
+      votes[p.id] = crypto.randomInt(0, 100) < suspectChance;
+    }
+  }
+  return votes;
+}
+
+export function buildBotVotesB(
+  room: PublicRoomState,
+  masterId: string,
+  insiderId: string
+): Record<string, string> {
+  const eligibleTargets = room.players.filter(
+    (p) => p.id !== masterId && p.id !== room.guesserId
+  );
+  if (eligibleTargets.length === 0) return {};
+
+  const votes: Record<string, string> = {};
+  const insiderEligible = eligibleTargets.some((t) => t.id === insiderId);
+
+  for (const p of room.players) {
+    if (!p.isBot) continue;
+    const otherTargets = eligibleTargets.filter((t) => t.id !== p.id);
+    const pool = otherTargets.length > 0 ? otherTargets : eligibleTargets;
+
+    if (p.id === insiderId) {
+      const chosen = pool[crypto.randomInt(0, pool.length)];
+      votes[p.id] = chosen.id;
+    } else if (insiderEligible && crypto.randomInt(0, 100) < 42) {
+      votes[p.id] = insiderId;
+    } else {
+      const chosen = pool[crypto.randomInt(0, pool.length)];
+      votes[p.id] = chosen.id;
+    }
+  }
+  return votes;
 }
 
 export function buildRolesMap(
@@ -135,7 +213,9 @@ export function resolveVoteB(
   }
 
   for (const targetId of Object.values(secret.votesB)) {
-    counts[targetId] = (counts[targetId] || 0) + 1;
+    if (counts[targetId] !== undefined) {
+      counts[targetId] += 1;
+    }
   }
 
   let maxVotes = -1;
@@ -148,6 +228,14 @@ export function resolveVoteB(
     .map(([id]) => id);
 
   if (topIds.length > 1) {
+    const guesser = room.players.find((p) => p.id === room.guesserId);
+    if (guesser?.isBot) {
+      const nonSelf = topIds.filter((id) => id !== guesser.id);
+      const pool =
+        guesser.id === secret.insiderId && nonSelf.length > 0 ? nonSelf : topIds;
+      const pickedId = pool[crypto.randomInt(0, pool.length)];
+      return finalizeAccusation(room, secret, pickedId, counts, maxVotes);
+    }
     // Official Insider rule: the Guesser breaks the tie!
     return {
       voteBCounts: counts,

@@ -95,6 +95,7 @@ export async function POST(req: Request) {
           name: playerName,
           seatIndex: room.players.length,
           joinedAt: now,
+          isBot: false,
         },
       ];
 

@@ -3,6 +3,10 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { useRouter } from "next/navigation";
 import { DECK_LABELS, WORD_BANK } from "@/data/words";
+import {
+  getEligibleKickVoterIds,
+  getKickMajorityCount,
+} from "@/lib/roomRules";
 import { playTactileSound } from "@/lib/sound";
 import type {
   AnswerType,
@@ -76,6 +80,7 @@ export function GameplayTabletop({
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [hourglassFlipped, setHourglassFlipped] = useState(true);
   const [circledClues, setCircledClues] = useState<Record<number, boolean>>({});
+  const [pickingKickTarget, setPickingKickTarget] = useState(false);
 
   // Vote 1 & Vote 2 local pre-confirm selections
   const [v1Choice, setV1Choice] = useState<"suspect" | "clear" | null>(null);
@@ -225,7 +230,30 @@ export function GameplayTabletop({
   const isSelfReadyVote = readyToVoteIds.includes(currentPlayerId);
   const nonMasterCount = Math.max(
     1,
-    room.players.filter((p) => p.id !== room.masterId).length
+    room.players.filter((p) => !p.isBot && p.id !== room.masterId).length
+  );
+
+  const activeKickVote =
+    room.kickVote && nowMs < room.kickVote.expiresAt ? room.kickVote : null;
+  const kickEligibleVoters = activeKickVote
+    ? getEligibleKickVoterIds(room.players, activeKickVote.targetId)
+    : [];
+  const kickMajority = activeKickVote
+    ? getKickMajorityCount(kickEligibleVoters.length)
+    : 1;
+  const kickSecLeft = activeKickVote
+    ? Math.max(0, Math.ceil((activeKickVote.expiresAt - nowMs) / 1000))
+    : 0;
+  const canVoteKickNow = Boolean(
+    activeKickVote &&
+      kickEligibleVoters.includes(currentPlayerId) &&
+      !activeKickVote.yesIds.includes(currentPlayerId) &&
+      !activeKickVote.noIds.includes(currentPlayerId)
+  );
+  const showSystemNotice = Boolean(
+    room.systemNotice &&
+      room.systemNoticeAt &&
+      nowMs - room.systemNoticeAt < 15_000
   );
 
   const masterPlayer = room.players.find((p) => p.id === room.masterId);
@@ -388,6 +416,19 @@ export function GameplayTabletop({
             <div className="room-meta-right">
               <button
                 type="button"
+                disabled={busyAction || Boolean(activeKickVote)}
+                onClick={() => {
+                  setPickingKickTarget(true);
+                  playTactileSound("flip", soundEnabled);
+                }}
+                className="gp-kick-btn font-ui"
+                title="เสนอโหวตเตะผู้เล่น"
+              >
+                {activeKickVote ? "⏳ กำลังโหวตเตะ" : "👢 โหวตเตะ"}
+              </button>
+
+              <button
+                type="button"
                 onClick={() => {
                   playTactileSound("flip", !soundEnabled);
                   onToggleSound();
@@ -412,6 +453,65 @@ export function GameplayTabletop({
           {error && (
             <div className="gp-error-banner" role="alert">
               {error}
+            </div>
+          )}
+
+          {showSystemNotice && (
+            <div className="gp-status-banner is-notice font-ui" role="status">
+              <span>📣 {room.systemNotice}</span>
+            </div>
+          )}
+
+          {activeKickVote && (
+            <div
+              className="gp-status-banner is-kick-vote font-ui"
+              role="dialog"
+              aria-label="โหวตเตะผู้เล่น"
+            >
+              <span>
+                🚨 <strong>{activeKickVote.initiatedByName}</strong> เสนอโหวตเตะ{" "}
+                <strong>{activeKickVote.targetName}</strong>{" "}
+                <span className="font-mono-sp" style={{ color: "#F2CB78" }}>
+                  ({activeKickVote.yesIds.length}/{kickMajority} เสียง •{" "}
+                  {kickSecLeft}s)
+                </span>
+              </span>
+              <div className="gp-banner-actions">
+                {canVoteKickNow ? (
+                  <>
+                    <button
+                      type="button"
+                      disabled={busyAction}
+                      onClick={() => {
+                        playTactileSound("stamp", soundEnabled);
+                        onAction("cast_kick_vote", { approve: true });
+                      }}
+                      className="gp-banner-btn is-yes font-ui"
+                    >
+                      ✓ เห็นด้วยเตะ
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busyAction}
+                      onClick={() => {
+                        playTactileSound("flip", soundEnabled);
+                        onAction("cast_kick_vote", { approve: false });
+                      }}
+                      className="gp-banner-btn is-no font-ui"
+                    >
+                      ✗ ไม่เห็นด้วย
+                    </button>
+                  </>
+                ) : activeKickVote.targetId === currentPlayerId ? (
+                  <span className="font-mono-sp" style={{ fontSize: "11px", color: "#FECACA" }}>
+                    กำลังโหวตเกี่ยวกับคุณ...
+                  </span>
+                ) : (
+                  <span className="font-mono-sp" style={{ fontSize: "11px", color: "#FDE68A" }}>
+                    ✓ ลงคะแนนแล้ว — รอเพื่อน
+                  </span>
+                )}
+              </div>
             </div>
           )}
 
@@ -440,6 +540,7 @@ export function GameplayTabletop({
 
               const arc = getArcTransform(idx, room.players.length);
               const initial = Array.from(p.name)[0] ?? "?";
+              const isBot = Boolean(p.isBot);
 
               let highlightCls = "";
               if (isVoteA) {
@@ -557,10 +658,10 @@ export function GameplayTabletop({
 
                     <span
                       className={`seat-avatar font-ui ${
-                        isPhase2 && isGuesser ? "is-guesser-avatar" : ""
+                        isBot ? "is-bot" : isPhase2 && isGuesser ? "is-guesser-avatar" : ""
                       }`}
                     >
-                      {initial}
+                      {isBot ? "🤖" : initial}
                     </span>
                     <span className="seat-name font-ui">{p.name}</span>
 
@@ -1127,7 +1228,7 @@ export function GameplayTabletop({
                   </span>
 
                   <div className="suspect-dossier-avatar font-ui">
-                    {guesser ? Array.from(guesser.name)[0] : "?"}
+                    {guesser ? (guesser.isBot ? "🤖" : Array.from(guesser.name)[0]) : "?"}
                   </div>
 
                   <h2 className="suspect-dossier-name font-ui">
@@ -1274,7 +1375,7 @@ export function GameplayTabletop({
                           </span>
                         )}
                         <span className="suspect-pick-avatar font-ui">
-                          {initial}
+                          {p.isBot ? "🤖" : initial}
                         </span>
                         <strong className="suspect-pick-name font-ui">
                           {p.name}
@@ -1282,6 +1383,8 @@ export function GameplayTabletop({
                         <span className="suspect-pick-sub font-body">
                           {room.tieCandidates && tieVotes !== undefined
                             ? `ได้ ${tieVotes} โหวต`
+                            : p.isBot
+                            ? "บอทผู้ต้องสงสัย"
                             : "ผู้ต้องสงสัย"}
                         </span>
                       </button>
@@ -2151,10 +2254,111 @@ export function GameplayTabletop({
                     }}
                     className="gp-guesser-btn font-ui"
                   >
-                    <span>✓</span>
+                    <span>{p.isBot ? "🤖" : "✓"}</span>
                     <span>{p.name}</span>
                   </button>
                 ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ====================================================================
+           VOTE-KICK TARGET PICKER MODAL
+           ==================================================================== */}
+      {pickingKickTarget && (
+        <div
+          className="gp-modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="เลือกผู้เล่นที่จะเสนอโหวตเตะ"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setPickingKickTarget(false);
+          }}
+        >
+          <div className="gp-guesser-card">
+            <div
+              className="gp-drawer-head"
+              style={{ borderBottomColor: "rgba(28,25,23,0.12)" }}
+            >
+              <div>
+                <span
+                  className="font-mono-sp"
+                  style={{
+                    fontSize: "10px",
+                    fontWeight: 700,
+                    color: "#C82333",
+                  }}
+                >
+                  VOTE KICK • MAJORITY RULE
+                </span>
+                <h3
+                  className="font-ui"
+                  style={{ margin: 0, fontSize: "18px", fontWeight: 700 }}
+                >
+                  เลือกผู้เล่นที่จะเสนอโหวตเตะ
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPickingKickTarget(false)}
+                className="gp-close-btn"
+                aria-label="ยกเลิก"
+              >
+                ✕
+              </button>
+            </div>
+
+            <p
+              className="font-body"
+              style={{
+                margin: "6px 0 0",
+                fontSize: "12.5px",
+                color: "#5C544E",
+              }}
+            >
+              นับผลจากเสียงส่วนมากของคนในโต๊ะ หากเตะผู้ถือบทบาทสำคัญ (Master /
+              Insider / ผู้ทายถูก) ระบบจะเริ่มรอบใหม่ให้อัตโนมัติ
+            </p>
+
+            <div className="gp-guesser-grid">
+              {room.players
+                .filter((p) => p.id !== currentPlayerId)
+                .map((p) => {
+                  const isBot = Boolean(p.isBot);
+                  const isTargetMaster = p.id === room.masterId;
+                  const isTargetHost = p.id === room.hostId;
+
+                  return (
+                    <button
+                      key={p.id}
+                      type="button"
+                      disabled={busyAction || Boolean(activeKickVote)}
+                      onClick={() => {
+                        setPickingKickTarget(false);
+                        playTactileSound("stamp", soundEnabled);
+                        onAction("start_kick_vote", { targetId: p.id });
+                      }}
+                      className="gp-guesser-btn font-ui"
+                    >
+                      <span>{isBot ? "🤖" : "👢"}</span>
+                      <span>{p.name}</span>
+                      <span
+                        className={`gp-kick-target-meta font-mono-sp ${
+                          isBot ? "is-bot" : isTargetMaster || isTargetHost ? "is-role" : "is-online"
+                        }`}
+                      >
+                        {isBot
+                          ? "BOT"
+                          : isTargetMaster
+                          ? "MASTER"
+                          : isTargetHost
+                          ? "HOST"
+                          : "ผู้เล่น"}
+                      </span>
+                    </button>
+                  );
+                })}
             </div>
           </div>
         </div>

@@ -26,6 +26,18 @@ export interface PublicPlayer {
   name: string;
   seatIndex: number;
   joinedAt: number;
+  isBot?: boolean;
+}
+
+export interface KickVoteState {
+  targetId: string;
+  targetName: string;
+  initiatedById: string;
+  initiatedByName: string;
+  yesIds: string[];
+  noIds: string[];
+  createdAt: number;
+  expiresAt: number;
 }
 
 export interface SignalEntry {
@@ -86,6 +98,9 @@ export interface PublicRoomState {
   tieCandidates: string[] | null;
   verdict: VerdictData | null;
   usedWords: string[];
+  kickVote?: KickVoteState | null;
+  systemNotice?: string | null;
+  systemNoticeAt?: number;
   updatedAt: number;
 }
 

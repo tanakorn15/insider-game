@@ -2,6 +2,10 @@
 
 import { useEffect, useRef, useState } from "react";
 import { WORD_BANK } from "@/data/words";
+import {
+  getEligibleKickVoterIds,
+  getKickMajorityCount,
+} from "@/lib/roomRules";
 import { playTactileSound } from "@/lib/sound";
 import type { DeckId, MasterMode, PublicRoomState } from "@/lib/types";
 import "@/app/room/[code]/lobby.css";
@@ -9,6 +13,7 @@ import "@/app/room/[code]/lobby.css";
 interface LobbyTabletopProps {
   room: PublicRoomState;
   currentPlayerId: string;
+  nowMs: number;
   isHost: boolean;
   busyAction: boolean;
   soundEnabled: boolean;
@@ -195,6 +200,7 @@ function LobbyDeckIcon({ id }: { id: DeckId }) {
 export function LobbyTabletop({
   room,
   currentPlayerId,
+  nowMs,
   isHost,
   busyAction,
   soundEnabled,
@@ -248,6 +254,30 @@ export function LobbyTabletop({
 
   const selectedDeckMeta =
     LOBBY_DECKS.find((d) => d.id === room.deck) ?? LOBBY_DECKS[0];
+
+  const activeKickVote =
+    room.kickVote && nowMs < room.kickVote.expiresAt ? room.kickVote : null;
+  const kickEligibleVoters = activeKickVote
+    ? getEligibleKickVoterIds(room.players, activeKickVote.targetId)
+    : [];
+  const kickMajority = activeKickVote
+    ? getKickMajorityCount(kickEligibleVoters.length)
+    : 1;
+  const kickSecLeft = activeKickVote
+    ? Math.max(0, Math.ceil((activeKickVote.expiresAt - nowMs) / 1000))
+    : 0;
+  const canVoteKickNow = Boolean(
+    activeKickVote &&
+      kickEligibleVoters.includes(currentPlayerId) &&
+      !activeKickVote.yesIds.includes(currentPlayerId) &&
+      !activeKickVote.noIds.includes(currentPlayerId)
+  );
+
+  const showSystemNotice = Boolean(
+    room.systemNotice &&
+      room.systemNoticeAt &&
+      nowMs - room.systemNoticeAt < 15_000
+  );
   const selectedDeckCount = getDeckCount(selectedDeckMeta.id);
 
   function handleCopyCode() {
@@ -417,6 +447,63 @@ export function LobbyTabletop({
           </div>
         )}
 
+        {showSystemNotice && (
+          <div className="lobby-status-banner is-notice" role="status">
+            <span>📣 {room.systemNotice}</span>
+          </div>
+        )}
+
+        {activeKickVote && (
+          <div className="lobby-status-banner is-kick-vote" role="dialog" aria-label="โหวตเตะผู้เล่น">
+            <div>
+              <span>
+                🚨 <strong>{activeKickVote.initiatedByName}</strong> เสนอโหวตเตะ{" "}
+                <strong>{activeKickVote.targetName}</strong>{" "}
+                <span className="font-mono-jb" style={{ color: "#F2CA74" }}>
+                  ({activeKickVote.yesIds.length}/{kickMajority} เสียง •{" "}
+                  {kickSecLeft}s)
+                </span>
+              </span>
+            </div>
+            <div className="banner-btn-group">
+              {canVoteKickNow ? (
+                <>
+                  <button
+                    type="button"
+                    disabled={busyAction}
+                    onClick={() => {
+                      playTactileSound("stamp", soundEnabled);
+                      onAction("cast_kick_vote", { approve: true });
+                    }}
+                    className="banner-btn is-yes"
+                  >
+                    ✓ เห็นด้วยเตะ
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busyAction}
+                    onClick={() => {
+                      playTactileSound("rustle", soundEnabled);
+                      onAction("cast_kick_vote", { approve: false });
+                    }}
+                    className="banner-btn is-no"
+                  >
+                    ✗ ไม่เห็นด้วย
+                  </button>
+                </>
+              ) : activeKickVote.targetId === currentPlayerId ? (
+                <span className="font-mono-jb" style={{ fontSize: "11px", color: "#FECACA" }}>
+                  กำลังโหวตเกี่ยวกับคุณ...
+                </span>
+              ) : (
+                <span className="font-mono-jb" style={{ fontSize: "11px", color: "#FDE68A" }}>
+                  ✓ คุณลงคะแนนแล้ว — รอเพื่อนที่เหลือ
+                </span>
+              )}
+            </div>
+          </div>
+        )}
+
         {/* ================================================================
              MOBILE PORTRAIT ONLY: 2-TAB DOSSIER SWITCHER
              ================================================================ */}
@@ -468,15 +555,32 @@ export function LobbyTabletop({
                 </span>
               </div>
 
-              <span
-                className={`role-dist-pill font-mono-jb ${
-                  isReady ? "is-ready" : "is-waiting"
-                }`}
-              >
-                {isReady
-                  ? `1 Master · 1 Insider · ${playerCount - 2} ชาวบ้าน`
-                  : `ต้องการอีก ${needed} คน`}
-              </span>
+              <div className="seats-header-actions">
+                {isHost && playerCount < 8 && (
+                  <button
+                    type="button"
+                    disabled={busyAction}
+                    onClick={() => {
+                      playTactileSound("card", soundEnabled);
+                      onAction("add_bot");
+                    }}
+                    className="add-bot-header-btn"
+                    title="เพิ่มบอทอัตโนมัติในที่นั่งว่าง"
+                  >
+                    + เพิ่มบอท
+                  </button>
+                )}
+
+                <span
+                  className={`role-dist-pill font-mono-jb ${
+                    isReady ? "is-ready" : "is-waiting"
+                  }`}
+                >
+                  {isReady
+                    ? `1 Master · 1 Insider · ${playerCount - 2} ชาวบ้าน`
+                    : `ต้องการอีก ${needed} คน`}
+                </span>
+              </div>
             </div>
 
             {/* 2x4 Grid of Large Tactile Seat Placards */}
@@ -488,7 +592,12 @@ export function LobbyTabletop({
                     const initial = Array.from(player.name)[0] ?? "?";
                     const isSlotHost = player.id === room.hostId;
                     const isYou = player.id === currentPlayerId;
-                    const subLabel = isSlotHost ? "เจ้าโต๊ะ" : "พร้อมเล่น";
+                    const isBot = Boolean(player.isBot);
+                    const subLabel = isBot
+                      ? "บอทอัตโนมัติ (ช่วยทาย/โหวต)"
+                      : isSlotHost
+                      ? "เจ้าโต๊ะ"
+                      : "พร้อมเล่น";
 
                     return (
                       <div
@@ -498,8 +607,12 @@ export function LobbyTabletop({
                         }`}
                       >
                         <div className="placard-left">
-                          <div className="placard-avatar font-heading">
-                            <span>{initial}</span>
+                          <div
+                            className={`placard-avatar font-heading ${
+                              isBot ? "is-bot" : ""
+                            }`}
+                          >
+                            <span>{isBot ? "🤖" : initial}</span>
                             <span
                               className="placard-ready-dot"
                               title="พร้อมเล่น"
@@ -510,6 +623,11 @@ export function LobbyTabletop({
                               <span className="placard-name font-heading">
                                 {player.name}
                               </span>
+                              {isBot && (
+                                <span className="placard-bot-badge font-mono-jb">
+                                  BOT
+                                </span>
+                              )}
                               {isSlotHost && (
                                 <span className="placard-host-badge font-mono-jb">
                                   👑 HOST
@@ -525,23 +643,53 @@ export function LobbyTabletop({
                           </div>
                         </div>
 
-                        <div
-                          className="placard-card-mini"
-                          title="ไพ่บทบาทคว่ำหน้า"
-                        >
-                          <svg
-                            width="14"
-                            height="14"
-                            viewBox="0 0 24 24"
-                            fill="none"
-                            stroke="currentColor"
-                            strokeWidth="2"
-                            style={{ position: "relative", zIndex: 1 }}
-                            aria-hidden="true"
-                          >
-                            <path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6Z" />
-                            <circle cx="12" cy="12" r="2.5" fill="currentColor" />
-                          </svg>
+                        <div className="placard-right-tools">
+                          {isBot && isHost ? (
+                            <button
+                              type="button"
+                              disabled={busyAction}
+                              onClick={() => {
+                                playTactileSound("rustle", soundEnabled);
+                                onAction("remove_bot", { targetId: player.id });
+                              }}
+                              className="placard-icon-btn"
+                              title={`นำ ${player.name} ออกจากโต๊ะ`}
+                            >
+                              ✕ ลบ
+                            </button>
+                          ) : !isYou ? (
+                            <button
+                              type="button"
+                              disabled={busyAction || Boolean(activeKickVote)}
+                              onClick={() => {
+                                playTactileSound("stamp", soundEnabled);
+                                onAction("start_kick_vote", { targetId: player.id });
+                              }}
+                              className="placard-icon-btn"
+                              title={`เสนอโหวตเตะ ${player.name}`}
+                            >
+                              👢 เตะ
+                            </button>
+                          ) : (
+                            <div
+                              className="placard-card-mini"
+                              title="ไพ่บทบาทคว่ำหน้า"
+                            >
+                              <svg
+                                width="14"
+                                height="14"
+                                viewBox="0 0 24 24"
+                                fill="none"
+                                stroke="currentColor"
+                                strokeWidth="2"
+                                style={{ position: "relative", zIndex: 1 }}
+                                aria-hidden="true"
+                              >
+                                <path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6Z" />
+                                <circle cx="12" cy="12" r="2.5" fill="currentColor" />
+                              </svg>
+                            </div>
+                          )}
                         </div>
                       </div>
                     );
@@ -558,11 +706,26 @@ export function LobbyTabletop({
                             ที่นั่งว่าง #{seatNum}
                           </span>
                           <span className="placard-sub-empty">
-                            รอผู้เล่นเข้าร่วม
+                            {isHost ? "รอผู้เล่น หรือเพิ่มบอท" : "รอผู้เล่นเข้าร่วม"}
                           </span>
                         </div>
                       </div>
-                      <div className="placard-card-mini-empty" />
+                      {isHost ? (
+                        <button
+                          type="button"
+                          disabled={busyAction}
+                          onClick={() => {
+                            playTactileSound("card", soundEnabled);
+                            onAction("add_bot");
+                          }}
+                          className="add-bot-seat-btn"
+                          title="เพิ่มบอทลงในที่นั่งนี้"
+                        >
+                          + บอท
+                        </button>
+                      ) : (
+                        <div className="placard-card-mini-empty" />
+                      )}
                     </div>
                   );
                 })}

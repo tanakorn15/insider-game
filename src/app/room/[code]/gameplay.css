@@ -2821,3 +2821,119 @@
     gap: 6px;
   }
 }
+
+/* ==========================================================================
+   BOT INDICATOR & VOTE-KICK UI (GAMEPLAY)
+   ========================================================================== */
+.gp-kick-btn {
+  appearance: none;
+  border: 1px solid rgba(217, 43, 58, 0.5);
+  background: rgba(217, 43, 58, 0.14);
+  color: #FCA5A5;
+  border-radius: 9999px;
+  padding: 4px 10px;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 150ms ease;
+}
+
+.gp-kick-btn:hover:not(:disabled) {
+  background: rgba(217, 43, 58, 0.28);
+  border-color: #D92B3A;
+  color: #FECACA;
+}
+
+.gp-kick-btn:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+}
+
+.seat-avatar.is-bot {
+  background: #1E293B;
+  color: #93C5FD;
+  border: 1px solid rgba(147, 197, 253, 0.45);
+}
+
+.gp-status-banner {
+  border-radius: 10px;
+  padding: 7px 14px;
+  font-size: 12px;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.gp-status-banner.is-notice {
+  background: rgba(217, 164, 65, 0.16);
+  border: 1px solid rgba(217, 164, 65, 0.55);
+  color: #FDE68A;
+}
+
+.gp-status-banner.is-kick-vote {
+  background: linear-gradient(135deg, rgba(127, 29, 29, 0.88) 0%, rgba(44, 15, 20, 0.94) 100%);
+  border: 1.5px solid rgba(217, 43, 58, 0.78);
+  color: #F5EFE4;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.48);
+}
+
+.gp-banner-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.gp-banner-btn {
+  appearance: none;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  padding: 5px 11px;
+  font-size: 11.5px;
+  font-weight: 700;
+  font-family: inherit;
+  cursor: pointer;
+}
+
+.gp-banner-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.gp-banner-btn.is-yes {
+  background: #D92B3A;
+  color: #F5EFE4;
+  border-color: rgba(255, 255, 255, 0.25);
+}
+
+.gp-banner-btn.is-no {
+  background: rgba(255, 255, 255, 0.12);
+  color: #F5EFE4;
+  border-color: rgba(255, 255, 255, 0.28);
+}
+
+.gp-kick-target-meta {
+  font-size: 10.5px;
+  font-weight: 600;
+  margin-left: auto;
+  padding: 2px 6px;
+  border-radius: 9999px;
+}
+
+.gp-kick-target-meta.is-bot {
+  background: #1E293B;
+  color: #93C5FD;
+}
+
+.gp-kick-target-meta.is-role {
+  background: rgba(217, 164, 65, 0.2);
+  color: #92400E;
+}
+
+.gp-kick-target-meta.is-online {
+  background: rgba(34, 122, 91, 0.12);
+  color: #166534;
+}

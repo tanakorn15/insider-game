@@ -38,6 +38,7 @@ export default function RoomPage() {
   const [depressedKey, setDepressedKey] = useState<string | null>(null);
   const [busyAction, setBusyAction] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [kickedMessage, setKickedMessage] = useState<string | null>(null);
 
   const [privateMemos, setPrivateMemos] = useState<
     Record<string, "suspect" | "cleared">
@@ -48,6 +49,8 @@ export default function RoomPage() {
   const prevPingAtRef = useRef(0);
   const timeoutTriggeredRef = useRef(false);
   const voteTriggeredRef = useRef(false);
+  const wasJoinedRef = useRef(false);
+  const lastKickExpireAttemptRef = useRef(0);
 
   // Load saved session, nickname & sound preference
   useEffect(() => {
@@ -163,6 +166,28 @@ export default function RoomPage() {
     prevPingAtRef.current = room.pingExpiresAt;
   }, [room, soundEnabled]);
 
+  const sendSilentAction = useCallback(
+    async (action: string, extra: Record<string, unknown> = {}) => {
+      if (!session) return;
+      try {
+        await fetch("/api/room/action", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            roomCode,
+            playerId: session.playerId,
+            playerToken: session.playerToken,
+            action,
+            ...extra,
+          }),
+        });
+      } catch {
+        // Ignore silent background sync errors
+      }
+    },
+    [roomCode, session]
+  );
+
   const sendAction = useCallback(
     async (action: string, extra: Record<string, unknown> = {}) => {
       if (!session) return;
@@ -228,6 +253,38 @@ export default function RoomPage() {
     room?.players.find((p) => p.id === session?.playerId) ?? null;
   const isMaster = Boolean(room && session && room.masterId === session.playerId);
   const isHost = Boolean(room && session && room.hostId === session.playerId);
+
+  // Track if current player was voted out of the room
+  useEffect(() => {
+    if (!room || !sessionChecked) return;
+    if (session && currentPlayer) {
+      wasJoinedRef.current = true;
+      setKickedMessage(null);
+      return;
+    }
+    if (wasJoinedRef.current && session && !currentPlayer) {
+      wasJoinedRef.current = false;
+      localStorage.removeItem(`insider_session_${roomCode}`);
+      setSession(null);
+      setKickedMessage(
+        room.systemNotice || "คุณถูกโหวตนำออกจากห้องแล้ว"
+      );
+    }
+  }, [room, session, currentPlayer, sessionChecked, roomCode]);
+
+  // Auto-expire kick votes at 30s
+  useEffect(() => {
+    if (!room || !session || !currentPlayer) return;
+
+    if (
+      room.kickVote &&
+      nowMs >= room.kickVote.expiresAt &&
+      nowMs - lastKickExpireAttemptRef.current >= 4_000
+    ) {
+      lastKickExpireAttemptRef.current = nowMs;
+      void sendSilentAction("resolve_expired_kick_vote");
+    }
+  }, [room, session, currentPlayer, nowMs, sendSilentAction]);
 
   const triggerDepress = useCallback((key: string) => {
     setDepressedKey(key);
@@ -399,6 +456,11 @@ export default function RoomPage() {
             </header>
 
             {error && <div className="error-banner">{error}</div>}
+            {kickedMessage && (
+              <div className="error-banner" role="alert">
+                {kickedMessage}
+              </div>
+            )}
 
             <form onSubmit={handleInlineJoin} className="lobby-bottom-pack">
               <div className="field-group" style={{ width: "100%" }}>
@@ -444,6 +506,7 @@ export default function RoomPage() {
       <LobbyTabletop
         room={room}
         currentPlayerId={currentPlayer.id}
+        nowMs={nowMs}
         isHost={isHost}
         busyAction={busyAction}
         soundEnabled={soundEnabled}

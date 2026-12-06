@@ -47,6 +47,7 @@ export async function POST(req: Request) {
           name: playerName,
           seatIndex: 0,
           joinedAt: now,
+          isBot: false,
         },
       ],
       masterId: null,
@@ -66,6 +67,9 @@ export async function POST(req: Request) {
       tieCandidates: null,
       verdict: null,
       usedWords: [],
+      kickVote: null,
+      systemNotice: null,
+      systemNoticeAt: 0,
       updatedAt: now,
     };
 
