@@ -14,7 +14,6 @@ import type { DeckId } from "@/lib/types";
 import "./home.css";
 
 type HeroRole = "master" | "insider" | "commoner";
-type ViewportMode = "desktop" | "mobile" | "tablet";
 type PortraitTab = "create" | "join";
 type DeckLayoutMode = "carousel" | "grid";
 
@@ -264,7 +263,6 @@ export default function HomePage() {
   const deckButtonRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const deckCollectionRef = useRef<HTMLDivElement>(null);
 
-  const [viewportMode, setViewportMode] = useState<ViewportMode>("desktop");
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [activeRole, setActiveRole] = useState<HeroRole>("insider");
 
@@ -326,11 +324,6 @@ export default function HomePage() {
     setSoundEnabled(next);
     localStorage.setItem("insider_sfx", next ? "on" : "off");
     if (next) playTactileSound("card", true);
-  }
-
-  function handleViewportChange(mode: ViewportMode) {
-    setViewportMode(mode);
-    playTactileSound("rustle", soundEnabled);
   }
 
   function activateRoleCard(role: HeroRole, withSound: boolean) {
@@ -531,103 +524,13 @@ export default function HomePage() {
     }
   }
 
-  const isFramed = viewportMode !== "desktop";
-  const stageClass =
-    viewportMode === "mobile"
-      ? "stage-container frame-mobile"
-      : viewportMode === "tablet"
-      ? "stage-container frame-tablet"
-      : "stage-container";
-
   return (
     <div className="landing-root">
       {/* ====================================================================
-           BUILT-IN VIEWPORT PREVIEW SWITCHER BAR
-           ==================================================================== */}
-      <nav className="preview-bar" aria-label="ตัวเลือกจำลองขนาดหน้าจอ">
-        <div className="preview-bar-brand">
-          <span className="preview-badge font-mono-jb">PREVIEW</span>
-          <span className="preview-brand-label font-mono-jb">
-            INSIDER // OINK VELVET &amp; IVORY
-          </span>
-        </div>
-
-        <div className="preview-pills-group">
-          <button
-            type="button"
-            onClick={() => handleViewportChange("desktop")}
-            className={`preview-pill ${
-              viewportMode === "desktop" ? "is-active" : ""
-            }`}
-          >
-            Desktop (เต็มจอ)
-          </button>
-          <button
-            type="button"
-            onClick={() => handleViewportChange("mobile")}
-            className={`preview-pill ${
-              viewportMode === "mobile" ? "is-active" : ""
-            }`}
-          >
-            Mobile Portrait{" "}
-            <span className="preview-dim-hint font-mono-jb">(390×844)</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => handleViewportChange("tablet")}
-            className={`preview-pill ${
-              viewportMode === "tablet" ? "is-active" : ""
-            }`}
-          >
-            Tablet Portrait{" "}
-            <span className="preview-dim-hint font-mono-jb">(768×1024)</span>
-          </button>
-        </div>
-
-        <button
-          id="soundToggleBtn"
-          type="button"
-          onClick={toggleSound}
-          className="sfx-toggle-btn font-mono-jb"
-          title="เปิด/ปิดเสียงเอฟเฟกต์"
-        >
-          {soundEnabled ? (
-            <svg
-              width="14"
-              height="14"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="#D9A441"
-              strokeWidth="2"
-              aria-hidden="true"
-            >
-              <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
-              <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
-            </svg>
-          ) : (
-            <svg
-              width="14"
-              height="14"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="rgba(244, 239, 230, 0.4)"
-              strokeWidth="2"
-              aria-hidden="true"
-            >
-              <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
-              <line x1="23" y1="9" x2="17" y2="15" />
-              <line x1="17" y1="9" x2="23" y2="15" />
-            </svg>
-          )}
-          <span>{soundEnabled ? "SFX: ON" : "SFX: OFF"}</span>
-        </button>
-      </nav>
-
-      {/* ====================================================================
            VIEWPORT HOST & CONTAINER-QUERY STAGE
            ==================================================================== */}
-      <div className={`viewport-host ${isFramed ? "is-framed" : ""}`}>
-        <div className={stageClass}>
+      <div className="viewport-host">
+        <div className="stage-container">
           <div className="felt-grain" aria-hidden="true" />
 
           <div className="stage-inner">
@@ -649,7 +552,46 @@ export default function HomePage() {
                       <span className="hero-brass-dot" />
                       DISCORD VOICE TABLETOP
                     </span>
-                    <span className="hero-hint-text">แตะไพ่ดูบทบาท</span>
+                    <div className="hero-meta-right">
+                      <span className="hero-hint-text">แตะไพ่ดูบทบาท</span>
+                      <button
+                        id="soundToggleBtn"
+                        type="button"
+                        onClick={toggleSound}
+                        className="sfx-toggle-btn font-mono-jb"
+                        title="เปิด/ปิดเสียงเอฟเฟกต์"
+                      >
+                        {soundEnabled ? (
+                          <svg
+                            width="12"
+                            height="12"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="#D9A441"
+                            strokeWidth="2"
+                            aria-hidden="true"
+                          >
+                            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+                            <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+                          </svg>
+                        ) : (
+                          <svg
+                            width="12"
+                            height="12"
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="rgba(244, 239, 230, 0.4)"
+                            strokeWidth="2"
+                            aria-hidden="true"
+                          >
+                            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+                            <line x1="23" y1="9" x2="17" y2="15" />
+                            <line x1="17" y1="9" x2="23" y2="15" />
+                          </svg>
+                        )}
+                        <span>{soundEnabled ? "SFX: ON" : "SFX: OFF"}</span>
+                      </button>
+                    </div>
                   </div>
 
                   {/* Bespoke Inline SVG: 3 Fanned Role Cards + Brass Hourglass + Classified Slip */}
