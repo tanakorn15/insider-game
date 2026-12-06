@@ -3,13 +3,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { doc, onSnapshot } from "firebase/firestore";
-import { DECK_LABELS } from "@/data/words";
-import { HoldToPeek } from "@/components/HoldToPeek";
-import { Hourglass } from "@/components/Hourglass";
+import { DECK_LABELS, WORD_BANK } from "@/data/words";
+import { HandDock } from "@/components/HandDock";
+import { OpponentRail } from "@/components/OpponentRail";
+import { TabletopArena } from "@/components/TabletopArena";
 import { getClientDb } from "@/lib/firebaseClient";
 import { playTactileSound } from "@/lib/sound";
 import type {
-  AnswerType,
   DeckId,
   PublicRoomState,
   SecretRevealResponse,
@@ -38,7 +38,12 @@ export default function RoomPage() {
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [copiedInvite, setCopiedInvite] = useState(false);
-  const [showGuesserModal, setShowGuesserModal] = useState(false);
+  const [pickingGuesser, setPickingGuesser] = useState(false);
+  const [depressedKey, setDepressedKey] = useState<string | null>(null);
+  const [inspectInfo, setInspectInfo] = useState<{
+    title: string;
+    desc: string;
+  } | null>(null);
   const [busyAction, setBusyAction] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -97,13 +102,13 @@ export default function RoomPage() {
     return () => unsubscribe();
   }, [roomCode]);
 
-  // 250ms local clock tick for smooth hourglass & timer rendering
+  // 250ms local clock tick for smooth diegetic ring & hourglass rendering
   useEffect(() => {
     const id = setInterval(() => setNowMs(Date.now()), 250);
     return () => clearInterval(id);
   }, []);
 
-  // Fetch player's private role & word when round starts or word skips
+  // Fetch player's private role & word when round starts, skips, or reveals in Vote 1+
   const secretFetchKey = room
     ? `${room.status}:${room.caseNumber}:${room.skipUsed}:${session?.playerId ?? ""}`
     : "";
@@ -151,6 +156,7 @@ export default function RoomPage() {
     }
     if (prevStatusRef.current !== room.status && room.status === "phase1") {
       setPrivateMemos({});
+      setPickingGuesser(false);
       timeoutTriggeredRef.current = false;
       voteTriggeredRef.current = false;
     }
@@ -215,23 +221,42 @@ export default function RoomPage() {
     }
   }, [room, session, remainingSec, sendAction]);
 
-  const currentPlayer = room?.players.find((p) => p.id === session?.playerId) ?? null;
+  const currentPlayer =
+    room?.players.find((p) => p.id === session?.playerId) ?? null;
   const isMaster = Boolean(room && session && room.masterId === session.playerId);
   const isHost = Boolean(room && session && room.hostId === session.playerId);
+
+  const triggerDepress = useCallback((key: string) => {
+    setDepressedKey(key);
+    setTimeout(() => setDepressedKey(null), 150);
+  }, []);
 
   // PC Keyboard Shortcuts
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (!room || !session || showGuesserModal) return;
-      if (room.status !== "phase1") return;
+      if (!room || !session) return;
+      if (pickingGuesser && e.key === "Escape") {
+        setPickingGuesser(false);
+        return;
+      }
+      if (room.status !== "phase1" || pickingGuesser) return;
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === "INPUT" || tag === "TEXTAREA") return;
 
       if (isMaster) {
-        if (e.key === "1") void sendAction("stamp", { answer: "yes" });
-        else if (e.key === "2") void sendAction("stamp", { answer: "no" });
-        else if (e.key === "3") void sendAction("stamp", { answer: "maybe" });
-        else if (e.key === "Enter" && tag !== "BUTTON") setShowGuesserModal(true);
+        if (e.key === "1") {
+          triggerDepress("yes");
+          void sendAction("stamp", { answer: "yes" });
+        } else if (e.key === "2") {
+          triggerDepress("no");
+          void sendAction("stamp", { answer: "no" });
+        } else if (e.key === "3") {
+          triggerDepress("maybe");
+          void sendAction("stamp", { answer: "maybe" });
+        } else if (e.key === "Enter" && tag !== "BUTTON") {
+          triggerDepress("found");
+          setPickingGuesser(true);
+        }
       } else if (e.code === "Space" && tag !== "BUTTON") {
         e.preventDefault();
         void sendAction("ping_hand");
@@ -239,7 +264,17 @@ export default function RoomPage() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [room, session, isMaster, showGuesserModal, sendAction]);
+  }, [room, session, isMaster, pickingGuesser, sendAction, triggerDepress]);
+
+  const handleToggleInspect = useCallback((title: string | null, desc = "") => {
+    if (!title) {
+      setInspectInfo(null);
+      return;
+    }
+    setInspectInfo((prev) =>
+      prev && prev.title === title ? null : { title, desc }
+    );
+  }, []);
 
   async function handleInlineJoin(e: React.FormEvent) {
     e.preventDefault();
@@ -298,18 +333,29 @@ export default function RoomPage() {
 
   if (roomMissing) {
     return (
-      <main className="app-shell">
-        <section className="pager-frame">
-          <span className="stamp-mini">NOT FOUND</span>
-          <h1 className="masthead-title">ไม่พบห้อง {roomCode}</h1>
-          <p className="masthead-sub">ห้องนี้อาจถูกปิดไปแล้ว หรือรหัสห้องไม่ถูกต้อง</p>
-          <button
-            type="button"
-            className="tactile-key tactile-key--found"
-            onClick={() => router.push("/")}
-          >
-            กลับหน้าหลัก
-          </button>
+      <main className="tabletop-stage">
+        <div className="table-overhead-lamp" aria-hidden="true" />
+        <section className="lobby-table">
+          <div className="lobby-playmat lobby-playmat--compact">
+            <header className="lobby-header">
+              <div>
+                <span className="case-seal mono">NOT FOUND</span>
+                <h1>ไม่พบห้อง {roomCode}</h1>
+                <p className="lobby-sub">
+                  ห้องนี้อาจถูกปิดไปแล้ว หรือรหัสห้องไม่ถูกต้อง
+                </p>
+              </div>
+            </header>
+            <div className="lobby-bottom-pack">
+              <button
+                type="button"
+                className="play-primary-btn"
+                onClick={() => router.push("/")}
+              >
+                <span>กลับหน้าหลัก</span>
+              </button>
+            </div>
+          </div>
         </section>
       </main>
     );
@@ -317,10 +363,19 @@ export default function RoomPage() {
 
   if (!sessionChecked || !room) {
     return (
-      <main className="app-shell">
-        <section className="pager-frame">
-          <span className="mono room-ref">CONNECTING TO ROOM {roomCode}...</span>
-          <p className="masthead-sub">กำลังเชื่อมต่อแฟ้มคดีจาก Google Firestore...</p>
+      <main className="tabletop-stage">
+        <div className="table-overhead-lamp" aria-hidden="true" />
+        <section className="lobby-table">
+          <div className="lobby-playmat lobby-playmat--compact">
+            <div>
+              <span className="case-seal mono">
+                CONNECTING TO ROOM {roomCode}...
+              </span>
+              <p className="lobby-sub">
+                กำลังเชื่อมต่อแฟ้มคดีจาก Google Firestore...
+              </p>
+            </div>
+          </div>
         </section>
       </main>
     );
@@ -329,612 +384,291 @@ export default function RoomPage() {
   // Friend opened invite URL `/room/XXXX` without a session yet
   if (!session || !currentPlayer) {
     return (
-      <main className="app-shell">
-        <section className="pager-frame">
-          <header className="pager-topbar">
-            <div>
-              <span className="stamp-mini">INVITATION</span>
-              <h1 className="masthead-title">เข้าร่วมห้อง {room.code}</h1>
-              <p className="masthead-sub">
-                มีผู้เล่นในห้องแล้ว {room.players.length}/8 คน
-              </p>
-            </div>
-          </header>
+      <main className="tabletop-stage">
+        <div className="table-overhead-lamp" aria-hidden="true" />
+        <section className="lobby-table">
+          <div className="lobby-playmat lobby-playmat--compact">
+            <header className="lobby-header">
+              <div>
+                <span className="case-seal mono">INVITATION • ROOM {room.code}</span>
+                <h1>เข้าร่วมวง {room.code}</h1>
+                <p className="lobby-sub">
+                  มีผู้เล่นนั่งรอแล้ว {room.players.length}/8 คน
+                </p>
+              </div>
+            </header>
 
-          {error && <div className="error-banner">{error}</div>}
+            {error && <div className="error-banner">{error}</div>}
 
-          <form onSubmit={handleInlineJoin} className="stamp-pad-stack">
-            <div className="field-group">
-              <label className="field-label" htmlFor="inlineJoinName">
-                ตั้งชื่อเล่นของคุณสำหรับวง Discord นี้
-              </label>
-              <input
-                id="inlineJoinName"
-                type="text"
-                className="text-input"
-                placeholder="เช่น ต้น, แพรว..."
-                maxLength={20}
-                value={joinName}
-                onChange={(e) => setJoinName(e.target.value)}
-              />
-            </div>
-            <button
-              type="submit"
-              className="tactile-key tactile-key--ping"
-              disabled={joining}
-            >
-              <span>{joining ? "กำลังเข้าร่วม..." : `เข้าห้อง ${room.code}`}</span>
-            </button>
-            <button
-              type="button"
-              className="btn-outline"
-              onClick={() => router.push("/")}
-            >
-              กลับหน้าสร้างห้อง
-            </button>
-          </form>
+            <form onSubmit={handleInlineJoin} className="lobby-bottom-pack">
+              <div className="field-group" style={{ width: "100%" }}>
+                <label className="field-label mono" htmlFor="inlineJoinName">
+                  ตั้งชื่อเล่นของคุณสำหรับวง Discord นี้
+                </label>
+                <input
+                  id="inlineJoinName"
+                  type="text"
+                  className="text-input"
+                  placeholder="เช่น ต้น, แพรว..."
+                  maxLength={20}
+                  value={joinName}
+                  onChange={(e) => setJoinName(e.target.value)}
+                />
+              </div>
+              <button
+                type="submit"
+                className="play-primary-btn"
+                disabled={joining}
+              >
+                <span>
+                  {joining ? "กำลังเข้าร่วม..." : `นั่งโต๊ะห้อง ${room.code}`}
+                </span>
+              </button>
+              <button
+                type="button"
+                className="chip-action"
+                onClick={() => router.push("/")}
+              >
+                กลับหน้าสร้างห้อง
+              </button>
+            </form>
+          </div>
         </section>
       </main>
     );
   }
 
-  // ==================== LOBBY VIEW ====================
+  // ==================== LOBBY TABLETOP VIEW ====================
   if (room.status === "lobby") {
+    const slots = Array.from({ length: 8 }, (_, idx) => room.players[idx] ?? null);
+
     return (
-      <main className="app-shell">
-        <section className="pager-frame">
-          <header className="pager-topbar">
-            <div>
-              <span className="mono room-ref">LOBBY • DISCORD VOICE</span>
-              <div className="player-identity">
-                คุณ: {currentPlayer.name} {isHost ? "(HOST)" : ""}
+      <main className="tabletop-stage">
+        <div className="table-overhead-lamp" aria-hidden="true" />
+        <section className="lobby-table">
+          <div className="lobby-playmat">
+            <header className="lobby-header">
+              <div>
+                <span className="case-seal mono">
+                  CASE #{String(room.caseNumber).padStart(3, "0")} • ROOM{" "}
+                  {room.code}
+                </span>
+                <h1>INSIDER // TABLETOP BRIEFING</h1>
+              </div>
+              <div className="lobby-header-actions">
+                <button
+                  type="button"
+                  className="chip-action mono"
+                  onClick={() => setSoundEnabled((v) => !v)}
+                >
+                  {soundEnabled ? "🔊" : "🔇"}
+                </button>
+                <button
+                  type="button"
+                  className="chip-action mono"
+                  onClick={handleCopyInvite}
+                >
+                  {copiedInvite ? "คัดลอกลิงก์แล้ว!" : "คัดลอกลิงก์ Discord"}
+                </button>
+              </div>
+            </header>
+
+            {error && <div className="error-banner">{error}</div>}
+
+            {/* 8 Table Seat Slots */}
+            <div className="lobby-seats-wrap">
+              <div className="shelf-label mono">
+                ที่นั่งรอบโต๊ะ ({room.players.length} / 8 PLAYERS • ขั้นต่ำ 4 คน)
+              </div>
+              <div className="lobby-seats">
+                {slots.map((p, idx) =>
+                  p ? (
+                    <div
+                      key={p.id}
+                      className="lobby-seat-slot"
+                      data-slot={idx}
+                    >
+                      <span className="token-avatar">{p.name.charAt(0)}</span>
+                      <span>{p.name}</span>
+                      {p.id === room.hostId && (
+                        <span className="host-crown-badge">👑 HOST</span>
+                      )}
+                    </div>
+                  ) : (
+                    <div
+                      key={`empty-${idx}`}
+                      className="lobby-seat-slot is-empty"
+                      data-slot={idx}
+                    >
+                      <span>ที่นั่งว่าง</span>
+                    </div>
+                  )
+                )}
               </div>
             </div>
-            <button
-              type="button"
-              className="icon-btn"
-              onClick={() => setSoundEnabled((v) => !v)}
-            >
-              {soundEnabled ? "เสียง: เปิด" : "เสียง: ปิด"}
-            </button>
-          </header>
 
-          {error && <div className="error-banner">{error}</div>}
-
-          <div className="invite-box">
-            <div>
-              <span className="field-label">รหัสห้องสำหรับส่งใน Discord</span>
-              <div className="invite-code mono">{room.code}</div>
+            {/* Physical Deck Boxes */}
+            <div className="deck-shelf">
+              <div className="shelf-label mono">
+                เลือกซองคำศัพท์{" "}
+                {isHost ? "(PHYSICAL DECKS)" : "(HOST เป็นผู้เลือก)"}
+              </div>
+              <div className="deck-pack-row">
+                {(Object.keys(DECK_LABELS) as DeckId[]).map((key) => {
+                  const count =
+                    key === "all"
+                      ? WORD_BANK.length
+                      : WORD_BANK.filter((w) => w.deck === key).length;
+                  return (
+                    <button
+                      key={key}
+                      type="button"
+                      disabled={!isHost || busyAction}
+                      className={`deck-pack ${
+                        room.deck === key ? "is-selected" : ""
+                      }`}
+                      onClick={() =>
+                        void sendAction("set_deck", { deck: key })
+                      }
+                    >
+                      <div className="deck-pack-top">
+                        <strong>{DECK_LABELS[key].name}</strong>
+                        <span className="deck-count-badge">{count} ใบ</span>
+                      </div>
+                      <small>{DECK_LABELS[key].desc}</small>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
-            <button
-              type="button"
-              className="btn-outline"
-              onClick={handleCopyInvite}
-            >
-              {copiedInvite ? "คัดลอกลิงก์แล้ว!" : "คัดลอกลิงก์ชวนเพื่อน"}
-            </button>
-          </div>
 
-          <div className="field-group">
-            <div className="section-micro-head">
-              <span>ผู้เล่นที่เข้ามาแล้ว ({room.players.length}/8 คน)</span>
-              <span className="mono">ขั้นต่ำ 4 คน</span>
-            </div>
-            <div className="tablemates-grid">
-              {room.players.map((p) => (
-                <div key={p.id} className="mate-chip">
-                  <div className="mate-top">
-                    <span>{p.name}</span>
-                    {p.id === room.hostId && (
-                      <span className="mate-badge mate-badge--master">HOST</span>
-                    )}
-                  </div>
-                  <span className="mate-sub">
-                    {p.id === currentPlayer.id ? "ตัวคุณ" : "พร้อมเล่น"}
-                  </span>
+            {/* Quick Game Settings + Start CTA */}
+            <div className="lobby-bottom-pack">
+              <div className="quick-settings-strip">
+                <div className="setting-item">
+                  <span className="mono setting-lbl">เวลา:</span>
+                  <span className="setting-val mono">05:00</span>
                 </div>
-              ))}
-            </div>
-          </div>
+                <div className="setting-item">
+                  <span className="mono setting-lbl">Master:</span>
+                  <span className="setting-val">สลับวนรอบโต๊ะ</span>
+                </div>
+              </div>
 
-          <div className="field-group">
-            <span className="field-label">
-              หมวดคำศัพท์ {isHost ? "(แตะเพื่อเปลี่ยน)" : "(Host เป็นผู้เลือก)"}
-            </span>
-            <div className="deck-grid">
-              {(Object.keys(DECK_LABELS) as DeckId[]).map((key) => (
+              {isHost ? (
                 <button
-                  key={key}
                   type="button"
-                  disabled={!isHost || busyAction}
-                  className={`deck-chip ${room.deck === key ? "is-selected" : ""}`}
-                  onClick={() => void sendAction("set_deck", { deck: key })}
+                  className="play-primary-btn"
+                  disabled={room.players.length < 4 || busyAction}
+                  onClick={() => void sendAction("start_round")}
                 >
-                  <strong>{DECK_LABELS[key].name}</strong>
-                  <small>{DECK_LABELS[key].desc}</small>
+                  <span>
+                    {room.players.length < 4
+                      ? `รอเพื่อนอีก ${4 - room.players.length} คน...`
+                      : "แจกไพ่บทบาท & เริ่มเกม"}
+                  </span>
+                  <small className="mono">4–8 PLAYERS • DISCORD VOICE</small>
                 </button>
-              ))}
+              ) : (
+                <div className="tray-prompt-pill">
+                  รอ <strong>Host</strong> กดแจกไพ่เริ่มเกมเมื่อเพื่อนเข้า Discord ครบแล้ว...
+                </div>
+              )}
             </div>
           </div>
-
-          {isHost ? (
-            <button
-              type="button"
-              className="tactile-key tactile-key--found"
-              disabled={room.players.length < 4 || busyAction}
-              onClick={() => void sendAction("start_round")}
-            >
-              <span>
-                {room.players.length < 4
-                  ? `รอเพื่อนอีก ${4 - room.players.length} คน...`
-                  : "เปิดแฟ้มคดี — เริ่มเกม!"}
-              </span>
-              <small>สุ่มแจกบทบาทและคำลับเข้าเครื่องแต่ละคน</small>
-            </button>
-          ) : (
-            <div className="vote-prompt">
-              รอ <strong>Host</strong> กดเริ่มเกมเมื่อเพื่อนเข้า Discord ครบแล้ว...
-            </div>
-          )}
         </section>
       </main>
     );
   }
 
-  // ==================== ACTIVE GAME VIEW (PERSONAL PAGER) ====================
+  // ==================== ACTIVE MATCH (3-ZONE 100dvh TABLETOP) ====================
   const isPhase2 = room.status === "phase2";
-  const isVoting = room.status === "voteA" || room.status === "voteB";
   const pingActive = Boolean(room.pingedPlayerId && nowMs < room.pingExpiresAt);
 
-  const phaseTagLabel =
+  const phaseChipLabel =
     room.status === "phase1"
-      ? "PHASE I"
+      ? "PHASE I // INQUIRY"
       : room.status === "phase2"
-      ? "PHASE II // จับผิด!"
+      ? "PHASE II // INTERROGATION"
       : room.status === "voteA"
       ? "VOTE 1/2"
       : room.status === "voteB"
       ? "VOTE 2/2"
-      : "VERDICT";
-
-  const signalSymbol: Record<AnswerType, string> = {
-    yes: "✓",
-    no: "✕",
-    maybe: "?",
-  };
-  const signalText: Record<AnswerType, string> = {
-    yes: "✓ ใช่ (YES)",
-    no: "✕ ไม่ใช่ (NO)",
-    maybe: "? ไม่รู้ / ก้ำกึ่ง",
-  };
-
-  const guesser = room.players.find((p) => p.id === room.guesserId);
-  const hasVotedA = room.voteASubmittedIds.includes(currentPlayer.id);
-  const hasVotedB = room.voteBSubmittedIds.includes(currentPlayer.id);
+      : "CASE CLOSED";
 
   return (
-    <main className="app-shell">
-      <section
-        className={`pager-frame pager-frame--game ${
-          isPhase2 ? "is-phase2" : ""
-        } ${isVoting || room.status === "verdict" || room.status === "timeout" ? "is-voting" : ""}`}
-      >
-        {/* Top Bar */}
-        <header className="pager-topbar">
-          <div>
-            <span className="mono room-ref">
+    <main className={`tabletop-stage ${isPhase2 ? "is-phase2" : ""}`}>
+      <div className="table-overhead-lamp" aria-hidden="true" />
+
+      <div className="three-zone-grid">
+        {/* ZONE 1: SEATED PLAYERS AROUND TOP RIM */}
+        <header className="zone-top">
+          <div className="top-meta-strip">
+            <span className="mono room-chip">
               ROOM {room.code} • CASE #{String(room.caseNumber).padStart(3, "0")}
             </span>
-            <div className="player-identity">
-              คุณ: {currentPlayer.name} ({(secret?.role ?? "commoner").toUpperCase()})
-            </div>
-          </div>
-          <div className="topbar-right">
-            <button
-              type="button"
-              className="icon-btn"
-              onClick={() => setSoundEnabled((v) => !v)}
-            >
-              {soundEnabled ? "เสียง: เปิด" : "เสียง: ปิด"}
-            </button>
-            <span className="phase-tag mono">{phaseTagLabel}</span>
-          </div>
-        </header>
-
-        {/* Primary Pane (Sand + Hold-to-Peek + Signal Monitor) */}
-        <div className="pager-pane pager-pane--primary">
-          {error && <div className="error-banner">{error}</div>}
-
-          <Hourglass
-            status={room.status}
-            remainingSec={remainingSec}
-            phase1DurationSec={room.phase1DurationSec}
-            phase2DurationSec={room.phase2DurationSec}
-          />
-
-          <HoldToPeek
-            role={secret?.role ?? "commoner"}
-            word={secret?.word ?? null}
-            category={secret?.category ?? null}
-            soundEnabled={soundEnabled}
-          />
-
-          <div className="signal-monitor">
-            <div
-              className={`signal-flash-row ${
-                room.status === "phase2"
-                  ? "is-phase2"
-                  : room.status === "phase1" && room.lastSignal
-                  ? `is-${room.lastSignal.answer}`
-                  : ""
-              }`}
-            >
-              <span className="mono flash-tag">SIGNAL</span>
-              <strong className="flash-text">
-                {room.status === "phase2"
-                  ? `${guesser?.name ?? ""} ทายคำถูก! ถกจับผิดใน Discord`
-                  : room.status !== "phase1"
-                  ? "เข้าสู่ขั้นตอนตัดสินคดี"
-                  : room.lastSignal
-                  ? `Q#${room.lastSignal.num}: ${signalText[room.lastSignal.answer]}`
-                  : "รอ Master ส่งสัญญาณคำตอบ..."}
-              </strong>
-            </div>
-
-            {room.signals.length > 0 && (
-              <div className="signal-pips-row">
-                {room.signals.slice(-10).map((s) => (
-                  <span
-                    key={s.num}
-                    className={`signal-pip signal-pip--${s.answer}`}
-                    title={s.timeStr}
-                  >
-                    Q{s.num}
-                    {signalSymbol[s.answer]}
-                  </span>
-                ))}
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* Secondary Pane (Tablemates + Role Action Deck) */}
-        <div className="pager-pane pager-pane--secondary">
-          <div>
-            <div className="section-micro-head">
-              <span>เพื่อนร่วมวงใน Discord</span>
-              <span className="mono">แตะชื่อเพื่อจดความสงสัยส่วนตัว</span>
-            </div>
-            <div className="tablemates-grid">
-              {room.players.map((p) => {
-                const isSelf = p.id === currentPlayer.id;
-                const isPing = pingActive && p.id === room.pingedPlayerId;
-                const isGuesser = p.id === room.guesserId;
-                const memo = privateMemos[p.id];
-
-                let sub = isSelf ? "ตัวคุณ" : "Discord";
-                if (isPing) sub = "✋ ขอถาม!";
-                else if (memo === "suspect") sub = "! สงสัย";
-                else if (memo === "cleared") sub = "✓ เคลียร์";
-
-                return (
-                  <button
-                    key={p.id}
-                    type="button"
-                    className={`mate-chip ${isPing ? "is-pinging" : ""} ${
-                      memo === "suspect"
-                        ? "is-memo-suspect"
-                        : memo === "cleared"
-                        ? "is-memo-cleared"
-                        : ""
-                    }`}
-                    onClick={() => cycleMemo(p.id)}
-                  >
-                    <div className="mate-top">
-                      <span>{p.name}</span>
-                      {p.id === room.masterId && (
-                        <span className="mate-badge mate-badge--master">M</span>
-                      )}
-                      {isGuesser && (
-                        <span className="mate-badge mate-badge--guesser">✓</span>
-                      )}
-                    </div>
-                    <span className="mate-sub">{sub}</span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          <div className="action-deck">
-            {room.status === "phase1" && isMaster && (
-              <div className="stamp-pad-stack">
-                <div className="stamp-pad-row">
-                  <button
-                    type="button"
-                    className="tactile-key tactile-key--yes"
-                    disabled={busyAction}
-                    onClick={() => void sendAction("stamp", { answer: "yes" })}
-                  >
-                    <span>ใช่</span>
-                    <small>[1] YES</small>
-                  </button>
-                  <button
-                    type="button"
-                    className="tactile-key tactile-key--no"
-                    disabled={busyAction}
-                    onClick={() => void sendAction("stamp", { answer: "no" })}
-                  >
-                    <span>ไม่ใช่</span>
-                    <small>[2] NO</small>
-                  </button>
-                </div>
-                <button
-                  type="button"
-                  className="tactile-key tactile-key--maybe"
-                  disabled={busyAction}
-                  onClick={() => void sendAction("stamp", { answer: "maybe" })}
-                >
-                  <span>ไม่รู้ / ก้ำกึ่ง</span>
-                  <small>[3] UNKNOWN</small>
-                </button>
-                {!room.skipUsed && room.signals.length === 0 && (
-                  <button
-                    type="button"
-                    className="btn-outline"
-                    disabled={busyAction}
-                    onClick={() => void sendAction("skip_word")}
-                  >
-                    เปลี่ยนคำลับ (ใช้สิทธิ์ Skip 1 ครั้ง)
-                  </button>
-                )}
-                <button
-                  type="button"
-                  className="tactile-key tactile-key--found"
-                  disabled={busyAction}
-                  onClick={() => setShowGuesserModal(true)}
-                >
-                  <span>ทายคำถูกแล้ว! ↻</span>
-                  <small>[Enter] เลือกคนพูดถูกเพื่อพลิกนาฬิกา</small>
-                </button>
-              </div>
-            )}
-
-            {room.status === "phase1" && !isMaster && (
-              <div className="stamp-pad-stack">
-                <button
-                  type="button"
-                  className="tactile-key tactile-key--ping"
-                  disabled={busyAction}
-                  onClick={() => void sendAction("ping_hand")}
-                >
-                  <span>✋ ขอจังหวะถามบน Discord</span>
-                  <small>[Space] กระพริบชื่อให้ทุกคนเห็น</small>
-                </button>
-              </div>
-            )}
-
-            {room.status === "phase2" && (
-              <div className="stamp-pad-stack">
-                <p className="vote-prompt">
-                  <strong>{guesser?.name ?? ""}</strong> ทายคำถูก! ใช้เวลาที่เหลือถกเถียงใน
-                  Discord เพื่อหาตัว <strong>INSIDER</strong>
-                </p>
-                {(isMaster || isHost) && (
-                  <button
-                    type="button"
-                    className="tactile-key tactile-key--red"
-                    disabled={busyAction}
-                    onClick={() => void sendAction("start_vote")}
-                  >
-                    <span>สรุปผล — เข้าสู่การโหวตจับ INSIDER</span>
-                    <small>ข้ามเวลาที่เหลือไปลงคะแนน</small>
-                  </button>
-                )}
-              </div>
-            )}
-
-            {room.status === "voteA" && (
-              <div className="stamp-pad-stack">
-                <p className="vote-prompt">
-                  <strong>โหวตขั้นที่ 1:</strong> คุณสงสัยว่า{" "}
-                  <strong>{guesser?.name ?? ""}</strong> (ผู้ทายถูก) คือ INSIDER
-                  ใช่หรือไม่? ({room.voteASubmittedIds.length}/{room.players.length} คน)
-                </p>
-                {hasVotedA ? (
-                  <div className="vote-prompt">
-                    ลงคะแนนแล้ว — รอเพื่อนที่เหลือลงคะแนน...
-                  </div>
-                ) : (
-                  <div className="stamp-pad-row">
-                    <button
-                      type="button"
-                      className="tactile-key tactile-key--no"
-                      disabled={busyAction}
-                      onClick={() => void sendAction("vote_a", { suspect: true })}
-                    >
-                      <span>ใช่ — สงสัย!</span>
-                      <small>SUSPECT</small>
-                    </button>
-                    <button
-                      type="button"
-                      className="tactile-key tactile-key--yes"
-                      disabled={busyAction}
-                      onClick={() => void sendAction("vote_a", { suspect: false })}
-                    >
-                      <span>ไม่ใช่ — บริสุทธิ์</span>
-                      <small>CLEAR</small>
-                    </button>
-                  </div>
-                )}
-              </div>
-            )}
-
-            {room.status === "voteB" && !room.tieCandidates && (
-              <div className="stamp-pad-stack">
-                <p className="vote-prompt">
-                  <strong>โหวตขั้นที่ 2:</strong> {guesser?.name ?? ""} รอดแล้ว (ใช่{" "}
-                  {room.voteAResult?.yesCount ?? 0} / ไม่ใช่{" "}
-                  {room.voteAResult?.noCount ?? 0}) — ชี้ตัวผู้ต้องสงสัยที่เหลือ (
-                  {room.voteBSubmittedIds.length}/{room.players.length} คน)
-                </p>
-                {hasVotedB ? (
-                  <div className="vote-prompt">
-                    ลงคะแนนแล้ว — รอเพื่อนที่เหลือชี้ตัว...
-                  </div>
-                ) : (
-                  <div className="vote-grid">
-                    {room.players
-                      .filter(
-                        (p) => p.id !== room.masterId && p.id !== room.guesserId
-                      )
-                      .map((p) => (
-                        <button
-                          key={p.id}
-                          type="button"
-                          className="vote-card-btn"
-                          disabled={busyAction}
-                          onClick={() =>
-                            void sendAction("vote_b", { targetId: p.id })
-                          }
-                        >
-                          ชี้ตัว: {p.name}
-                        </button>
-                      ))}
-                  </div>
-                )}
-              </div>
-            )}
-
-            {room.status === "voteB" && room.tieCandidates && (
-              <div className="stamp-pad-stack">
-                <p className="vote-prompt">
-                  <strong>คะแนนโหวตเสมอกัน!</strong> ตามกติกา ให้ผู้ทายคำถูก (
-                  <strong>{guesser?.name ?? ""}</strong>) เป็นผู้ชี้ขาด:
-                </p>
-                {currentPlayer.id === room.guesserId ? (
-                  <div className="vote-grid">
-                    {room.tieCandidates.map((cid) => {
-                      const p = room.players.find((pl) => pl.id === cid);
-                      return (
-                        <button
-                          key={cid}
-                          type="button"
-                          className="vote-card-btn"
-                          disabled={busyAction}
-                          onClick={() =>
-                            void sendAction("tie_break", { targetId: cid })
-                          }
-                        >
-                          ชี้ขาด: {p?.name ?? ""}
-                        </button>
-                      );
-                    })}
-                  </div>
-                ) : (
-                  <div className="vote-prompt">
-                    กำลังรอ {guesser?.name ?? ""} ตัดสินชี้ขาด...
-                  </div>
-                )}
-              </div>
-            )}
-
-            {(room.status === "verdict" || room.status === "timeout") &&
-              room.verdict && (
-                <div className="stamp-pad-stack">
-                  <div className="verdict-box">
-                    <div className="verdict-top">
-                      <h3 className="verdict-title">{room.verdict.title}</h3>
-                      <span
-                        className={`verdict-badge ${
-                          room.verdict.winners === "citizens"
-                            ? "verdict-badge--win"
-                            : "verdict-badge--lose"
-                        }`}
-                      >
-                        {room.verdict.winners === "citizens"
-                          ? "CASE CLOSED"
-                          : room.verdict.winners === "insider"
-                          ? "INSIDER WIN"
-                          : "ALL LOSE"}
-                      </span>
-                    </div>
-                    <p className="verdict-detail">{room.verdict.detail}</p>
-                    <p className="verdict-detail mono">
-                      คำลับ: <strong>{room.verdict.word}</strong> (
-                      {room.verdict.category})
-                    </p>
-                    <div className="verdict-roles">
-                      {room.players.map((p) => {
-                        const r = room.verdict?.rolesByPlayerId[p.id] ?? "commoner";
-                        return (
-                          <div
-                            key={p.id}
-                            className={`verdict-role-cell ${
-                              r === "insider" ? "is-insider" : ""
-                            }`}
-                          >
-                            <small>{r.toUpperCase()}</small>
-                            <strong>{p.name}</strong>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    className="tactile-key tactile-key--found"
-                    disabled={busyAction}
-                    onClick={() => void sendAction("start_round")}
-                  >
-                    <span>เริ่มตารอบถัดไป (สลับ Master อัตโนมัติ)</span>
-                    <small>สุ่มคำใหม่ + หมุนตำแหน่งผู้คุมเกม</small>
-                  </button>
-                </div>
-              )}
-          </div>
-        </div>
-      </section>
-
-      {/* Guesser Selection Modal */}
-      {showGuesserModal && (
-        <div className="modal-backdrop">
-          <div className="modal-dossier" role="dialog" aria-modal="true">
-            <div className="modal-header">
-              <span className="stamp-mini">VERIFICATION</span>
-              <h2>ใครพูดคำลับถูกใน Discord?</h2>
-              <p>เลือกชื่อผู้เล่นที่ตอบถูก เพื่อพลิกนาฬิกาทรายบนเครื่องทุกคนเข้า Phase II</p>
-            </div>
-            <div className="guesser-grid">
-              {room.players
-                .filter((p) => p.id !== room.masterId)
-                .map((p) => (
-                  <button
-                    key={p.id}
-                    type="button"
-                    className="vote-card-btn"
-                    disabled={busyAction}
-                    onClick={() => {
-                      setShowGuesserModal(false);
-                      void sendAction("word_found", { guesserId: p.id });
-                    }}
-                  >
-                    {p.name}
-                  </button>
-                ))}
-            </div>
-            <div className="modal-footer">
+            <div className="top-meta-right">
               <button
                 type="button"
-                className="btn-outline"
-                onClick={() => setShowGuesserModal(false)}
+                className="chip-action mono"
+                style={{ padding: "2px 7px", fontSize: "10px" }}
+                onClick={() => setSoundEnabled((v) => !v)}
               >
-                ยกเลิก (ยังทายไม่ถูก)
+                {soundEnabled ? "🔊" : "🔇"}
               </button>
+              <span className="mono phase-chip">{phaseChipLabel}</span>
             </div>
           </div>
-        </div>
-      )}
+
+          {error && <div className="error-banner">{error}</div>}
+
+          <OpponentRail
+            players={room.players}
+            currentPlayerId={currentPlayer.id}
+            masterId={room.masterId}
+            guesserId={room.guesserId}
+            pingedPlayerId={room.pingedPlayerId}
+            pingActive={pingActive}
+            status={room.status}
+            voteASubmittedIds={room.voteASubmittedIds}
+            voteBSubmittedIds={room.voteBSubmittedIds}
+            privateMemos={privateMemos}
+            onCycleMemo={cycleMemo}
+          />
+        </header>
+
+        {/* ZONE 2: UNIFIED CENTRAL PLAYMAT */}
+        <TabletopArena
+          room={room}
+          secret={secret}
+          remainingSec={remainingSec}
+          soundEnabled={soundEnabled}
+          canPassToVote={isMaster || isHost}
+          onPassToVote={() => void sendAction("start_vote")}
+          onToggleInspect={handleToggleInspect}
+        />
+
+        {/* ZONE 3: TABLE-RIM CARD TRAY */}
+        <HandDock
+          room={room}
+          currentPlayerId={currentPlayer.id}
+          isMaster={isMaster}
+          isHost={isHost}
+          busyAction={busyAction}
+          pickingGuesser={pickingGuesser}
+          depressedKey={depressedKey}
+          onSetPickingGuesser={setPickingGuesser}
+          onAction={(action, extra) => void sendAction(action, extra)}
+          onToggleInspect={handleToggleInspect}
+        />
+
+        {inspectInfo && (
+          <div className="inspect-drawer">
+            <strong>{inspectInfo.title}</strong>
+            <p>{inspectInfo.desc}</p>
+          </div>
+        )}
+      </div>
     </main>
   );
 }

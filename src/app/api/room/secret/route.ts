@@ -44,7 +44,12 @@ export async function POST(req: Request) {
     if (playerId === secret.masterId) role = "master";
     else if (playerId === secret.insiderId) role = "insider";
 
-    const canSeeWord = role === "master" || role === "insider";
+    const isPostGuessPhase =
+      room.status === "voteA" ||
+      room.status === "voteB" ||
+      room.status === "verdict" ||
+      room.status === "timeout";
+    const canSeeWord = role === "master" || role === "insider" || isPostGuessPhase;
 
     return NextResponse.json({
       playerId,
