@@ -1,4 +1,11 @@
-export type SoundType = "stamp" | "flip" | "ping" | "peek" | "card" | "error";
+export type SoundType =
+  | "stamp"
+  | "flip"
+  | "ping"
+  | "peek"
+  | "card"
+  | "rustle"
+  | "error";
 
 let audioCtx: AudioContext | null = null;
 
@@ -79,6 +86,16 @@ export function playTactileSound(type: SoundType, enabled: boolean): void {
       gain.connect(audioCtx.destination);
       osc.start(now);
       osc.stop(now + 0.05);
+    } else if (type === "rustle") {
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(340, now);
+      osc.frequency.exponentialRampToValueAtTime(160, now + 0.045);
+      gain.gain.setValueAtTime(0.05, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start(now);
+      osc.stop(now + 0.055);
     }
   } catch {
     // Ignore audio context errors when blocked
