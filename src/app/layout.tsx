@@ -6,6 +6,8 @@ import {
   JetBrains_Mono,
   Playfair_Display,
   Prompt,
+  Sarabun,
+  Space_Mono,
 } from "next/font/google";
 import "./globals.css";
 
@@ -19,6 +21,18 @@ const prompt = Prompt({
   subsets: ["thai", "latin"],
   weight: ["500", "600", "700"],
   variable: "--font-heading",
+});
+
+const sarabun = Sarabun({
+  subsets: ["thai", "latin"],
+  weight: ["400", "500", "600", "700"],
+  variable: "--font-body",
+});
+
+const spaceMono = Space_Mono({
+  subsets: ["latin"],
+  weight: ["400", "700"],
+  variable: "--font-space-mono",
 });
 
 const plexMono = IBM_Plex_Mono({
@@ -59,7 +73,7 @@ export default function RootLayout({
   return (
     <html
       lang="th"
-      className={`${sansThai.variable} ${prompt.variable} ${plexMono.variable} ${jetbrainsMono.variable} ${cinzel.variable} ${playfair.variable}`}
+      className={`${sansThai.variable} ${prompt.variable} ${sarabun.variable} ${spaceMono.variable} ${plexMono.variable} ${jetbrainsMono.variable} ${cinzel.variable} ${playfair.variable}`}
     >
       <body>
         <div className="matte-grain" aria-hidden="true" />

@@ -3,10 +3,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { doc, onSnapshot } from "firebase/firestore";
-import { HandDock } from "@/components/HandDock";
+import { GameplayTabletop } from "@/components/GameplayTabletop";
 import { LobbyTabletop } from "@/components/LobbyTabletop";
-import { OpponentRail } from "@/components/OpponentRail";
-import { TabletopArena } from "@/components/TabletopArena";
 import { getClientDb } from "@/lib/firebaseClient";
 import { playTactileSound } from "@/lib/sound";
 import type {
@@ -38,10 +36,6 @@ export default function RoomPage() {
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [pickingGuesser, setPickingGuesser] = useState(false);
   const [depressedKey, setDepressedKey] = useState<string | null>(null);
-  const [inspectInfo, setInspectInfo] = useState<{
-    title: string;
-    desc: string;
-  } | null>(null);
   const [busyAction, setBusyAction] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -267,16 +261,6 @@ export default function RoomPage() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [room, session, isMaster, pickingGuesser, sendAction, triggerDepress]);
 
-  const handleToggleInspect = useCallback((title: string | null, desc = "") => {
-    if (!title) {
-      setInspectInfo(null);
-      return;
-    }
-    setInspectInfo((prev) =>
-      prev && prev.title === title ? null : { title, desc }
-    );
-  }, []);
-
   async function handleInlineJoin(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
@@ -453,94 +437,32 @@ export default function RoomPage() {
     );
   }
 
-  // ==================== ACTIVE MATCH (3-ZONE 100dvh TABLETOP) ====================
-  const isPhase2 = room.status === "phase2";
-  const pingActive = Boolean(room.pingedPlayerId && nowMs < room.pingExpiresAt);
-
-  const phaseChipLabel =
-    room.status === "phase1"
-      ? "PHASE I // INQUIRY"
-      : room.status === "phase2"
-      ? "PHASE II // INTERROGATION"
-      : room.status === "voteA"
-      ? "VOTE 1/2"
-      : room.status === "voteB"
-      ? "VOTE 2/2"
-      : "CASE CLOSED";
-
+  // ==================== ACTIVE MATCH (DIGITAL TABLETOP GAMEPLAY) ====================
   return (
-    <main className={`tabletop-stage ${isPhase2 ? "is-phase2" : ""}`}>
-      <div className="table-overhead-lamp" aria-hidden="true" />
-
-      <div className="three-zone-grid">
-        {/* ZONE 1: SEATED PLAYERS AROUND TOP RIM */}
-        <header className="zone-top">
-          <div className="top-meta-strip">
-            <span className="mono room-chip">
-              ROOM {room.code} • CASE #{String(room.caseNumber).padStart(3, "0")}
-            </span>
-            <div className="top-meta-right">
-              <button
-                type="button"
-                className="chip-action mono"
-                style={{ padding: "2px 7px", fontSize: "10px" }}
-                onClick={() => setSoundEnabled((v) => !v)}
-              >
-                {soundEnabled ? "🔊" : "🔇"}
-              </button>
-              <span className="mono phase-chip">{phaseChipLabel}</span>
-            </div>
-          </div>
-
-          {error && <div className="error-banner">{error}</div>}
-
-          <OpponentRail
-            players={room.players}
-            currentPlayerId={currentPlayer.id}
-            masterId={room.masterId}
-            guesserId={room.guesserId}
-            pingedPlayerId={room.pingedPlayerId}
-            pingActive={pingActive}
-            status={room.status}
-            voteASubmittedIds={room.voteASubmittedIds}
-            voteBSubmittedIds={room.voteBSubmittedIds}
-            privateMemos={privateMemos}
-            onCycleMemo={cycleMemo}
-          />
-        </header>
-
-        {/* ZONE 2: UNIFIED CENTRAL PLAYMAT */}
-        <TabletopArena
-          room={room}
-          secret={secret}
-          remainingSec={remainingSec}
-          soundEnabled={soundEnabled}
-          canPassToVote={isMaster || isHost}
-          onPassToVote={() => void sendAction("start_vote")}
-          onToggleInspect={handleToggleInspect}
-        />
-
-        {/* ZONE 3: TABLE-RIM CARD TRAY */}
-        <HandDock
-          room={room}
-          currentPlayerId={currentPlayer.id}
-          isMaster={isMaster}
-          isHost={isHost}
-          busyAction={busyAction}
-          pickingGuesser={pickingGuesser}
-          depressedKey={depressedKey}
-          onSetPickingGuesser={setPickingGuesser}
-          onAction={(action, extra) => void sendAction(action, extra)}
-          onToggleInspect={handleToggleInspect}
-        />
-
-        {inspectInfo && (
-          <div className="inspect-drawer">
-            <strong>{inspectInfo.title}</strong>
-            <p>{inspectInfo.desc}</p>
-          </div>
-        )}
-      </div>
-    </main>
+    <GameplayTabletop
+      room={room}
+      currentPlayerId={currentPlayer.id}
+      secret={secret}
+      remainingSec={remainingSec}
+      nowMs={nowMs}
+      isMaster={isMaster}
+      isHost={isHost}
+      busyAction={busyAction}
+      soundEnabled={soundEnabled}
+      pickingGuesser={pickingGuesser}
+      depressedKey={depressedKey}
+      privateMemos={privateMemos}
+      error={error}
+      onToggleSound={() => {
+        setSoundEnabled((prev) => {
+          const next = !prev;
+          localStorage.setItem("insider_sfx", next ? "on" : "off");
+          return next;
+        });
+      }}
+      onCycleMemo={cycleMemo}
+      onSetPickingGuesser={setPickingGuesser}
+      onAction={(action, extra) => void sendAction(action, extra)}
+    />
   );
 }

@@ -6,6 +6,8 @@ export type SoundType =
   | "card"
   | "rustle"
   | "shuffle"
+  | "chime"
+  | "lock"
   | "error";
 
 let audioCtx: AudioContext | null = null;
@@ -113,6 +115,31 @@ export function playTactileSound(type: SoundType, enabled: boolean): void {
         sOsc.stop(t + 0.05);
       }
       return;
+    } else if (type === "chime") {
+      [523.25, 659.25, 783.99].forEach((freq, idx) => {
+        const o = audioCtx!.createOscillator();
+        const g = audioCtx!.createGain();
+        const t = now + idx * 0.08;
+        o.type = "sine";
+        o.frequency.setValueAtTime(freq, t);
+        g.gain.setValueAtTime(0.09, t);
+        g.gain.exponentialRampToValueAtTime(0.001, t + 0.35);
+        o.connect(g);
+        g.connect(audioCtx!.destination);
+        o.start(t);
+        o.stop(t + 0.36);
+      });
+      return;
+    } else if (type === "lock") {
+      osc.type = "sawtooth";
+      osc.frequency.setValueAtTime(140, now);
+      osc.frequency.linearRampToValueAtTime(95, now + 0.1);
+      gain.gain.setValueAtTime(0.05, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start(now);
+      osc.stop(now + 0.12);
     }
   } catch {
     // Ignore audio context errors when blocked
