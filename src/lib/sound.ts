@@ -8,6 +8,9 @@ export type SoundType =
   | "shuffle"
   | "chime"
   | "lock"
+  | "scratch"
+  | "pin"
+  | "reveal"
   | "error";
 
 let audioCtx: AudioContext | null = null;
@@ -140,6 +143,41 @@ export function playTactileSound(type: SoundType, enabled: boolean): void {
       gain.connect(audioCtx.destination);
       osc.start(now);
       osc.stop(now + 0.12);
+    } else if (type === "scratch") {
+      osc.type = "sawtooth";
+      osc.frequency.setValueAtTime(520, now);
+      osc.frequency.exponentialRampToValueAtTime(190, now + 0.06);
+      gain.gain.setValueAtTime(0.04, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.065);
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start(now);
+      osc.stop(now + 0.07);
+    } else if (type === "pin") {
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(175, now);
+      osc.frequency.exponentialRampToValueAtTime(60, now + 0.09);
+      gain.gain.setValueAtTime(0.12, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.1);
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start(now);
+      osc.stop(now + 0.11);
+    } else if (type === "reveal") {
+      [329.63, 392.0, 523.25].forEach((freq, i) => {
+        const o = audioCtx!.createOscillator();
+        const g = audioCtx!.createGain();
+        const t = now + i * 0.08;
+        o.type = "triangle";
+        o.frequency.setValueAtTime(freq, t);
+        g.gain.setValueAtTime(0.09, t);
+        g.gain.exponentialRampToValueAtTime(0.001, t + 0.36);
+        o.connect(g);
+        g.connect(audioCtx!.destination);
+        o.start(t);
+        o.stop(t + 0.38);
+      });
+      return;
     }
   } catch {
     // Ignore audio context errors when blocked

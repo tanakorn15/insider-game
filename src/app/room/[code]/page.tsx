@@ -198,6 +198,9 @@ export default function RoomPage() {
       return Math.max(0, room.phase1DurationSec - elapsed);
     }
     if (room.status === "phase2") {
+      if (room.phase2PausedAt != null && room.phase2PausedRemainingSec != null) {
+        return Math.max(0, room.phase2PausedRemainingSec);
+      }
       return Math.max(0, room.phase2DurationSec - elapsed);
     }
     return 0;
@@ -210,7 +213,12 @@ export default function RoomPage() {
       timeoutTriggeredRef.current = true;
       void sendAction("timeout_phase1");
     }
-    if (room.status === "phase2" && remainingSec <= 0 && !voteTriggeredRef.current) {
+    if (
+      room.status === "phase2" &&
+      room.phase2PausedAt == null &&
+      remainingSec <= 0 &&
+      !voteTriggeredRef.current
+    ) {
       voteTriggeredRef.current = true;
       void sendAction("start_vote");
     }
@@ -234,32 +242,47 @@ export default function RoomPage() {
         setPickingGuesser(false);
         return;
       }
-      if (room.status !== "phase1" || pickingGuesser) return;
       const tag = (e.target as HTMLElement | null)?.tagName;
       if (tag === "INPUT" || tag === "TEXTAREA") return;
 
-      if (isMaster) {
-        if (e.key === "1") {
-          triggerDepress("yes");
-          void sendAction("stamp", { answer: "yes" });
-        } else if (e.key === "2") {
-          triggerDepress("no");
-          void sendAction("stamp", { answer: "no" });
-        } else if (e.key === "3") {
-          triggerDepress("maybe");
-          void sendAction("stamp", { answer: "maybe" });
-        } else if (e.key === "Enter" && tag !== "BUTTON") {
-          triggerDepress("found");
-          setPickingGuesser(true);
+      if (room.status === "phase1" && !pickingGuesser) {
+        if (isMaster) {
+          if (e.key === "1") {
+            triggerDepress("yes");
+            void sendAction("stamp", { answer: "yes" });
+          } else if (e.key === "2") {
+            triggerDepress("no");
+            void sendAction("stamp", { answer: "no" });
+          } else if (e.key === "3") {
+            triggerDepress("maybe");
+            void sendAction("stamp", { answer: "maybe" });
+          } else if (e.key === "Enter" && tag !== "BUTTON") {
+            triggerDepress("found");
+            setPickingGuesser(true);
+          }
+        } else if (e.code === "Space" && tag !== "BUTTON") {
+          e.preventDefault();
+          void sendAction("ping_hand");
         }
-      } else if (e.code === "Space" && tag !== "BUTTON") {
-        e.preventDefault();
-        void sendAction("ping_hand");
+      } else if (room.status === "phase2") {
+        if (e.key === "h" || e.key === "H") {
+          void sendAction("ping_hand");
+        } else if (e.code === "Space" && tag !== "BUTTON") {
+          e.preventDefault();
+          if (isMaster || isHost) {
+            void sendAction("toggle_phase2_pause");
+          } else {
+            void sendAction("ping_hand");
+          }
+        } else if (e.key === "Enter" && tag !== "BUTTON" && (isMaster || isHost)) {
+          e.preventDefault();
+          void sendAction("start_vote");
+        }
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [room, session, isMaster, pickingGuesser, sendAction, triggerDepress]);
+  }, [room, session, isMaster, isHost, pickingGuesser, sendAction, triggerDepress]);
 
   async function handleInlineJoin(e: React.FormEvent) {
     e.preventDefault();

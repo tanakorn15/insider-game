@@ -130,6 +130,9 @@ export async function POST(req: Request) {
             phase1DurationSec: roundDuration,
             phaseStartedAt: now,
             phase2DurationSec: 0,
+            phase2PausedAt: null,
+            phase2PausedRemainingSec: null,
+            readyToVoteIds: [],
             skipUsed: false,
             signals: [],
             lastSignal: null,
@@ -271,8 +274,55 @@ export async function POST(req: Request) {
             guesserId,
             phase2DurationSec: elapsedSec,
             phaseStartedAt: now,
+            phase2PausedAt: null,
+            phase2PausedRemainingSec: null,
+            readyToVoteIds: [],
             signals: [...room.signals, entry],
             lastSignal: entry,
+            updatedAt: now,
+          });
+          return { status: 200, payload: { ok: true } };
+        }
+
+        case "toggle_phase2_pause": {
+          if (room.status !== "phase2") {
+            return { status: 409, payload: { error: "ไม่อยู่ในช่วง Phase II" } };
+          }
+          if (playerId !== secret.masterId && playerId !== room.hostId) {
+            return { status: 403, payload: { error: "เฉพาะ Master หรือ Host เท่านั้น" } };
+          }
+          if (room.phase2PausedAt != null) {
+            const rem = Math.max(
+              0,
+              room.phase2PausedRemainingSec ?? room.phase2DurationSec
+            );
+            tx.update(roomRef, {
+              phaseStartedAt: now - (room.phase2DurationSec - rem) * 1000,
+              phase2PausedAt: null,
+              phase2PausedRemainingSec: null,
+              updatedAt: now,
+            });
+          } else {
+            const rem = computePhaseRemaining(room, now);
+            tx.update(roomRef, {
+              phase2PausedAt: now,
+              phase2PausedRemainingSec: rem,
+              updatedAt: now,
+            });
+          }
+          return { status: 200, payload: { ok: true } };
+        }
+
+        case "toggle_ready_vote": {
+          if (room.status !== "phase2") {
+            return { status: 409, payload: { error: "ไม่อยู่ในช่วง Phase II" } };
+          }
+          const currentReady = room.readyToVoteIds ?? [];
+          const nextReady = currentReady.includes(playerId)
+            ? currentReady.filter((id) => id !== playerId)
+            : [...currentReady, playerId];
+          tx.update(roomRef, {
+            readyToVoteIds: nextReady,
             updatedAt: now,
           });
           return { status: 200, payload: { ok: true } };
@@ -313,7 +363,10 @@ export async function POST(req: Request) {
           if (room.status !== "phase2") {
             return { status: 200, payload: { ok: true } };
           }
-          const rem = computePhaseRemaining(room, now);
+          const rem =
+            room.phase2PausedAt != null && room.phase2PausedRemainingSec != null
+              ? room.phase2PausedRemainingSec
+              : computePhaseRemaining(room, now);
           const isLeader =
             playerId === secret.masterId || playerId === room.hostId;
           if (rem > 0 && !isLeader) {
@@ -324,6 +377,8 @@ export async function POST(req: Request) {
           }
           tx.update(roomRef, {
             status: "voteA",
+            phase2PausedAt: null,
+            phase2PausedRemainingSec: null,
             voteASubmittedIds: [],
             voteAResult: null,
             voteBSubmittedIds: [],
@@ -434,6 +489,49 @@ export async function POST(req: Request) {
           tx.update(roomRef, {
             ...patch,
             updatedAt: now,
+          });
+          return { status: 200, payload: { ok: true } };
+        }
+
+        case "return_lobby": {
+          if (
+            (room.status !== "verdict" && room.status !== "timeout") ||
+            playerId !== room.hostId
+          ) {
+            return {
+              status: 403,
+              payload: { error: "เฉพาะ Host เมื่อจบเกมแล้วเท่านั้น" },
+            };
+          }
+          tx.update(roomRef, {
+            status: "lobby",
+            masterId: null,
+            guesserId: null,
+            pingedPlayerId: null,
+            pingExpiresAt: 0,
+            phaseStartedAt: 0,
+            phase2DurationSec: 0,
+            phase2PausedAt: null,
+            phase2PausedRemainingSec: null,
+            readyToVoteIds: [],
+            skipUsed: false,
+            signals: [],
+            lastSignal: null,
+            voteASubmittedIds: [],
+            voteAResult: null,
+            voteBSubmittedIds: [],
+            voteBCounts: null,
+            tieCandidates: null,
+            verdict: null,
+            updatedAt: now,
+          });
+          tx.update(secretRef, {
+            word: "",
+            category: "",
+            masterId: "",
+            insiderId: "",
+            votesA: {},
+            votesB: {},
           });
           return { status: 200, payload: { ok: true } };
         }

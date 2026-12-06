@@ -40,6 +40,12 @@ export interface VoteAResult {
   majorityYes: boolean;
 }
 
+export interface VerdictVoteEntry {
+  voterName: string;
+  targetName: string;
+  hit: boolean;
+}
+
 export interface VerdictData {
   winners: "citizens" | "insider" | "none";
   title: string;
@@ -48,6 +54,7 @@ export interface VerdictData {
   category: string;
   accusedId: string | null;
   rolesByPlayerId: Record<string, Role>;
+  voteBreakdown?: VerdictVoteEntry[];
 }
 
 export interface PublicRoomState {
@@ -66,6 +73,9 @@ export interface PublicRoomState {
   phase1DurationSec: number;
   phaseStartedAt: number;
   phase2DurationSec: number;
+  phase2PausedAt?: number | null;
+  phase2PausedRemainingSec?: number | null;
+  readyToVoteIds?: string[];
   skipUsed: boolean;
   signals: SignalEntry[];
   lastSignal: SignalEntry | null;

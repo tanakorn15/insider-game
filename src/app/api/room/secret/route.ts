@@ -45,6 +45,7 @@ export async function POST(req: Request) {
     else if (playerId === secret.insiderId) role = "insider";
 
     const isPostGuessPhase =
+      room.status === "phase2" ||
       room.status === "voteA" ||
       room.status === "voteB" ||
       room.status === "verdict" ||

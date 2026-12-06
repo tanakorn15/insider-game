@@ -5,6 +5,7 @@ import type {
   PublicRoomState,
   Role,
   SecretRoomState,
+  VerdictVoteEntry,
 } from "@/lib/types";
 
 export const PHASE1_DURATION_SEC = 300;
@@ -89,6 +90,15 @@ export function resolveVoteA(
 
   if (majorityYes && guesser) {
     const caught = guesser.id === secret.insiderId;
+    const voteBreakdown: VerdictVoteEntry[] = room.players.map((p) => {
+      const suspect = Boolean(secret.votesA[p.id]);
+      return {
+        voterName: p.name,
+        targetName: suspect ? guesser.name : "ปล่อยผ่าน",
+        hit: suspect && caught,
+      };
+    });
+
     return {
       status: "verdict",
       voteAResult: { yesCount, noCount, majorityYes: true },
@@ -102,6 +112,7 @@ export function resolveVoteA(
         category: secret.category,
         accusedId: guesser.id,
         rolesByPlayerId: buildRolesMap(room.players, secret.masterId, secret.insiderId),
+        voteBreakdown,
       },
     };
   }
@@ -159,6 +170,18 @@ export function finalizeAccusation(
   const insider = room.players.find((p) => p.id === secret.insiderId);
   const caught = accusedId === secret.insiderId;
 
+  const voteBreakdown: VerdictVoteEntry[] = room.players
+    .filter((p) => secret.votesB[p.id])
+    .map((p) => {
+      const targetId = secret.votesB[p.id];
+      const target = room.players.find((t) => t.id === targetId);
+      return {
+        voterName: p.name,
+        targetName: target?.name ?? "-",
+        hit: targetId === secret.insiderId,
+      };
+    });
+
   return {
     status: "verdict",
     voteBCounts: counts,
@@ -173,6 +196,7 @@ export function finalizeAccusation(
       category: secret.category,
       accusedId,
       rolesByPlayerId: buildRolesMap(room.players, secret.masterId, secret.insiderId),
+      voteBreakdown,
     },
   };
 }
