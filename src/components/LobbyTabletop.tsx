@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import QRCode from "qrcode";
 import { WORD_BANK } from "@/data/words";
 import {
   getEligibleKickVoterIds,
@@ -20,6 +21,7 @@ interface LobbyTabletopProps {
   error: string | null;
   onToggleSound: () => void;
   onAction: (action: string, extra?: Record<string, unknown>) => void;
+  onLeaveLobby: () => void;
 }
 
 interface LobbyDeckMeta {
@@ -207,15 +209,53 @@ export function LobbyTabletop({
   error,
   onToggleSound,
   onAction,
+  onLeaveLobby,
 }: LobbyTabletopProps) {
   const [mobileTab, setMobileTab] = useState<"seats" | "setup">("seats");
   const [copiedToast, setCopiedToast] = useState(false);
+  const [shareModalOpen, setShareModalOpen] = useState(false);
+  const [inviteUrl, setInviteUrl] = useState("");
+  const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
+  const [modalCopied, setModalCopied] = useState(false);
+  const [canNativeShare, setCanNativeShare] = useState(false);
   const [summaryPulseKey, setSummaryPulseKey] = useState(0);
 
   const prevPlayersCountRef = useRef(room.players.length);
   const [newlyAddedId, setNewlyAddedId] = useState<string | null>(null);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const modalCopyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const prevSettingsKeyRef = useRef<string>("");
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const url = `${window.location.origin}/room/${room.code}`;
+    setInviteUrl(url);
+    setCanNativeShare(typeof navigator !== "undefined" && typeof navigator.share === "function");
+
+    let cancelled = false;
+    QRCode.toDataURL(url, {
+      width: 240,
+      margin: 2,
+      color: {
+        dark: "#1C1917",
+        light: "#FAF6EE",
+      },
+    })
+      .then((dataUrl) => {
+        if (!cancelled) setQrDataUrl(dataUrl);
+      })
+      .catch(() => {});
+
+    return () => {
+      cancelled = true;
+    };
+  }, [room.code]);
+
+  useEffect(() => {
+    return () => {
+      if (modalCopyTimerRef.current) clearTimeout(modalCopyTimerRef.current);
+    };
+  }, []);
 
   const timerSec = room.phase1DurationSec || 300;
   const timerLabel = timerSec === 180 ? "03:00" : "05:00";
@@ -280,14 +320,14 @@ export function LobbyTabletop({
   );
   const selectedDeckCount = getDeckCount(selectedDeckMeta.id);
 
-  function handleCopyCode() {
-    const inviteUrl = `${window.location.origin}/room/${room.code}`;
+  function copyInviteLink(fromModal = false) {
+    const url = inviteUrl || `${window.location.origin}/room/${room.code}`;
     if (navigator.clipboard?.writeText) {
-      navigator.clipboard.writeText(inviteUrl).catch(() => {});
+      navigator.clipboard.writeText(url).catch(() => {});
     } else {
       try {
         const ta = document.createElement("textarea");
-        ta.value = inviteUrl;
+        ta.value = url;
         ta.style.position = "fixed";
         ta.style.opacity = "0";
         document.body.appendChild(ta);
@@ -299,9 +339,36 @@ export function LobbyTabletop({
       }
     }
     playTactileSound("stamp", soundEnabled);
-    setCopiedToast(true);
-    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
-    toastTimerRef.current = setTimeout(() => setCopiedToast(false), 1800);
+    if (fromModal) {
+      setModalCopied(true);
+      if (modalCopyTimerRef.current) clearTimeout(modalCopyTimerRef.current);
+      modalCopyTimerRef.current = setTimeout(() => setModalCopied(false), 1800);
+    } else {
+      setCopiedToast(true);
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+      toastTimerRef.current = setTimeout(() => setCopiedToast(false), 1800);
+    }
+  }
+
+  function handleCopyCode() {
+    copyInviteLink(false);
+  }
+
+  async function handleNativeShare() {
+    const url = inviteUrl || `${window.location.origin}/room/${room.code}`;
+    if (!navigator.share) {
+      copyInviteLink(true);
+      return;
+    }
+    try {
+      await navigator.share({
+        title: `INSIDER — ห้อง ${room.code}`,
+        text: `มาเล่นบอร์ดเกม INSIDER ด้วยกัน! เข้าร่วมห้อง ${room.code}`,
+        url,
+      });
+    } catch {
+      // User dismissed share sheet
+    }
   }
 
   function handleSelectDeck(deckId: DeckId) {
@@ -382,15 +449,43 @@ export function LobbyTabletop({
              1. TOP HEADER BAR
              ================================================================ */}
         <header className="lobby-top-header">
-          <div className="lobby-brand-wrap">
-            <h1 className="lobby-brand-title font-heading">
-              <span>INSIDER</span>
-              <span className="lobby-brand-slash font-mono-jb">//</span>
-              <span className="lobby-brand-sub-title">โต๊ะเตรียมเกม</span>
-            </h1>
-            <p className="header-subtitle">
-              บอร์ดเกมทายคำจับผิด • 4–8 คน • Case #{String(room.caseNumber).padStart(3, "0")}
-            </p>
+          <div className="lobby-brand-left">
+            <button
+              type="button"
+              disabled={busyAction}
+              onClick={() => {
+                playTactileSound("rustle", soundEnabled);
+                onLeaveLobby();
+              }}
+              className="lobby-back-btn"
+              title="ออกจากโต๊ะและกลับไปหน้าหลัก"
+            >
+              <svg
+                width="14"
+                height="14"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.4"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M19 12H5M12 19l-7-7 7-7" />
+              </svg>
+              <span>กลับหน้าหลัก</span>
+            </button>
+
+            <div className="lobby-brand-wrap">
+              <h1 className="lobby-brand-title font-heading">
+                <span>INSIDER</span>
+                <span className="lobby-brand-slash font-mono-jb">//</span>
+                <span className="lobby-brand-sub-title">โต๊ะเตรียมเกม</span>
+              </h1>
+              <p className="header-subtitle">
+                บอร์ดเกมทายคำจับผิด • 4–8 คน • Case #{String(room.caseNumber).padStart(3, "0")}
+              </p>
+            </div>
           </div>
 
           <div className="lobby-header-tools">
@@ -406,6 +501,32 @@ export function LobbyTabletop({
               title="เปิด/ปิดเสียงเอฟเฟกต์"
             >
               <span>{soundEnabled ? "เสียง ON" : "เสียง OFF"}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                playTactileSound("card", soundEnabled);
+                setShareModalOpen(true);
+              }}
+              className="lobby-share-btn"
+              title="แชร์ลิงก์ห้องและ QR Code"
+            >
+              <svg
+                width="14"
+                height="14"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                aria-hidden="true"
+              >
+                <rect x="3" y="3" width="7" height="7" rx="1" />
+                <rect x="14" y="3" width="7" height="7" rx="1" />
+                <rect x="3" y="14" width="7" height="7" rx="1" />
+                <path d="M14 14h3v3h-3zM17 17h4v4h-4zM14 20h1M20 14h1" />
+              </svg>
+              <span>แชร์ / QR</span>
             </button>
 
             <div className="room-ticket-wrap">
@@ -979,6 +1100,96 @@ export function LobbyTabletop({
            MOBILE PORTRAIT ONLY: STICKY THUMB-ZONE BOTTOM TRAY
            ==================================================================== */}
       <footer className="mp-only mp-sticky-tray">{renderCtaButton()}</footer>
+
+      {/* ====================================================================
+           SHARE ROOM MODAL (URL + SCANNABLE QR CODE)
+           ==================================================================== */}
+      {shareModalOpen && (
+        <div
+          className="share-modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="แชร์ลิงก์และ QR Code ห้องเกม"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setShareModalOpen(false);
+          }}
+        >
+          <div className="share-modal-card">
+            <div className="share-modal-head">
+              <div>
+                <span className="share-modal-kicker font-mono-jb">
+                  INVITE PLAYERS • ROOM {room.code}
+                </span>
+                <h3 className="share-modal-title font-heading">
+                  เชิญเพื่อนเข้าร่วมโต๊ะ
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShareModalOpen(false)}
+                className="share-modal-close"
+                aria-label="ปิดหน้าต่างแชร์"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="share-qr-box">
+              {qrDataUrl ? (
+                <img
+                  src={qrDataUrl}
+                  alt={`QR Code สำหรับเข้าห้อง ${room.code}`}
+                  className="share-qr-img"
+                />
+              ) : (
+                <div className="share-qr-loading font-mono-jb">
+                  กำลังสร้าง QR...
+                </div>
+              )}
+              <div className="share-room-code-pill font-mono-jb">
+                รหัสห้อง: <strong>{room.code}</strong>
+              </div>
+              <span className="share-qr-hint">
+                สแกน QR Code ด้วยกล้องมือถือเพื่อเข้าห้องทันที
+              </span>
+            </div>
+
+            <div className="share-url-wrap">
+              <label className="share-url-label font-mono-jb" htmlFor="shareRoomUrlInput">
+                ลิงก์เชิญเข้าห้อง (URL)
+              </label>
+              <div className="share-url-row">
+                <input
+                  id="shareRoomUrlInput"
+                  type="text"
+                  readOnly
+                  value={inviteUrl}
+                  onFocus={(e) => e.currentTarget.select()}
+                  className="share-url-input font-mono-jb"
+                />
+                <button
+                  type="button"
+                  onClick={() => copyInviteLink(true)}
+                  className={`share-copy-btn ${modalCopied ? "is-copied" : ""}`}
+                >
+                  {modalCopied ? "✓ คัดลอกแล้ว" : "📋 คัดลอก"}
+                </button>
+              </div>
+            </div>
+
+            {canNativeShare && (
+              <button
+                type="button"
+                onClick={() => void handleNativeShare()}
+                className="share-native-btn font-heading"
+              >
+                <span>📤</span>
+                <span>แชร์ลิงก์ผ่านแอปอื่น</span>
+              </button>
+            )}
+          </div>
+        </div>
+      )}
     </main>
   );
 }

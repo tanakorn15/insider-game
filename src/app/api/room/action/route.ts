@@ -741,6 +741,29 @@ export async function POST(req: Request) {
           return { status: 200, payload: { ok: true } };
         }
 
+        case "leave_room": {
+          if (room.status !== "lobby") {
+            return {
+              status: 409,
+              payload: { error: "ออกจากห้องได้เฉพาะตอนอยู่ใน Lobby เท่านั้น" },
+            };
+          }
+          const sender = room.players.find((p) => p.id === playerId);
+          if (!sender) {
+            return { status: 200, payload: { ok: true } };
+          }
+          const reconciled = removePlayersAndReconcile(
+            room,
+            secret,
+            [playerId],
+            `${sender.name} ออกจากโต๊ะแล้ว`,
+            now
+          );
+          tx.update(roomRef, reconciled.roomPatch);
+          tx.update(secretRef, reconciled.secretPatch);
+          return { status: 200, payload: { ok: true } };
+        }
+
         case "set_deck": {
           if (room.status !== "lobby" || playerId !== room.hostId) {
             return {

@@ -379,6 +379,33 @@ export default function RoomPage() {
     }
   }
 
+  async function handleLeaveLobby() {
+    if (!session) {
+      router.push("/");
+      return;
+    }
+    wasJoinedRef.current = false;
+    setBusyAction(true);
+    try {
+      await fetch("/api/room/action", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          roomCode,
+          playerId: session.playerId,
+          playerToken: session.playerToken,
+          action: "leave_room",
+        }),
+      });
+    } catch {
+      // Navigate back home even if network request fails
+    } finally {
+      localStorage.removeItem(`insider_session_${roomCode}`);
+      setBusyAction(false);
+      router.push("/");
+    }
+  }
+
   function cycleMemo(targetId: string) {
     setPrivateMemos((prev) => {
       const cur = prev[targetId];
@@ -522,6 +549,7 @@ export default function RoomPage() {
           });
         }}
         onAction={(action, extra) => void sendAction(action, extra)}
+        onLeaveLobby={() => void handleLeaveLobby()}
       />
     );
   }
