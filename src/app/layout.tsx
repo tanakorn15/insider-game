@@ -1,5 +1,11 @@
 import type { Metadata } from "next";
-import { IBM_Plex_Mono, IBM_Plex_Sans_Thai } from "next/font/google";
+import {
+  Cinzel,
+  IBM_Plex_Mono,
+  IBM_Plex_Sans_Thai,
+  JetBrains_Mono,
+  Playfair_Display,
+} from "next/font/google";
 import "./globals.css";
 
 const sansThai = IBM_Plex_Sans_Thai({
@@ -14,10 +20,28 @@ const plexMono = IBM_Plex_Mono({
   variable: "--font-mono",
 });
 
+const jetbrainsMono = JetBrains_Mono({
+  subsets: ["latin"],
+  weight: ["500", "700"],
+  variable: "--font-jetbrains",
+});
+
+const cinzel = Cinzel({
+  subsets: ["latin"],
+  weight: ["600", "700"],
+  variable: "--font-display",
+});
+
+const playfair = Playfair_Display({
+  subsets: ["latin"],
+  weight: ["600", "700"],
+  variable: "--font-serif",
+});
+
 export const metadata: Metadata = {
-  title: "INSIDER // Discord Voice Interrogation",
+  title: "INSIDER — Digital Tabletop Briefing",
   description:
-    "บอร์ดเกม Insider ออนไลน์สำหรับเล่นผ่าน Discord Voice — ไร้จอกลาง ถนอมสายตาในโทน Matte Interrogation",
+    "บอร์ดเกม Insider ออนไลน์สำหรับเล่นผ่าน Discord Voice — ไร้จอกลาง ในธีม Oink Velvet & Ivory",
 };
 
 export default function RootLayout({
@@ -26,7 +50,10 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="th" className={`${sansThai.variable} ${plexMono.variable}`}>
+    <html
+      lang="th"
+      className={`${sansThai.variable} ${plexMono.variable} ${jetbrainsMono.variable} ${cinzel.variable} ${playfair.variable}`}
+    >
       <body>
         <div className="matte-grain" aria-hidden="true" />
         {children}

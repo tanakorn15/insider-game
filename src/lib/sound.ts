@@ -1,4 +1,4 @@
-export type SoundType = "stamp" | "flip" | "ping" | "peek";
+export type SoundType = "stamp" | "flip" | "ping" | "peek" | "card" | "error";
 
 let audioCtx: AudioContext | null = null;
 
@@ -30,6 +30,26 @@ export function playTactileSound(type: SoundType, enabled: boolean): void {
       gain.connect(audioCtx.destination);
       osc.start(now);
       osc.stop(now + 0.1);
+    } else if (type === "card") {
+      osc.type = "triangle";
+      osc.frequency.setValueAtTime(210, now);
+      osc.frequency.exponentialRampToValueAtTime(80, now + 0.055);
+      gain.gain.setValueAtTime(0.08, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start(now);
+      osc.stop(now + 0.065);
+    } else if (type === "error") {
+      osc.type = "sawtooth";
+      osc.frequency.setValueAtTime(135, now);
+      osc.frequency.linearRampToValueAtTime(92, now + 0.12);
+      gain.gain.setValueAtTime(0.055, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.13);
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start(now);
+      osc.stop(now + 0.14);
     } else if (type === "flip") {
       osc.type = "sine";
       osc.frequency.setValueAtTime(340, now);
