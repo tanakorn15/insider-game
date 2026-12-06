@@ -1,5 +1,7 @@
 export type DeckId = "all" | "everyday" | "thai" | "places" | "black";
 
+export type MasterMode = "random" | "rotate";
+
 export type Role = "master" | "insider" | "commoner";
 
 export type GameStatus =
@@ -55,6 +57,7 @@ export interface PublicRoomState {
   deck: DeckId;
   caseNumber: number;
   masterRotationIndex: number;
+  masterMode?: MasterMode;
   players: PublicPlayer[];
   masterId: string | null;
   guesserId: string | null;

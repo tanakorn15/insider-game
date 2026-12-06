@@ -5,6 +5,7 @@ export type SoundType =
   | "peek"
   | "card"
   | "rustle"
+  | "shuffle"
   | "error";
 
 let audioCtx: AudioContext | null = null;
@@ -96,6 +97,22 @@ export function playTactileSound(type: SoundType, enabled: boolean): void {
       gain.connect(audioCtx.destination);
       osc.start(now);
       osc.stop(now + 0.055);
+    } else if (type === "shuffle") {
+      for (let i = 0; i < 4; i++) {
+        const sOsc = audioCtx.createOscillator();
+        const sGain = audioCtx.createGain();
+        const t = now + i * 0.045;
+        sOsc.type = "triangle";
+        sOsc.frequency.setValueAtTime(260 - i * 25, t);
+        sOsc.frequency.exponentialRampToValueAtTime(95, t + 0.04);
+        sGain.gain.setValueAtTime(0.07, t);
+        sGain.gain.exponentialRampToValueAtTime(0.001, t + 0.045);
+        sOsc.connect(sGain);
+        sGain.connect(audioCtx.destination);
+        sOsc.start(t);
+        sOsc.stop(t + 0.05);
+      }
+      return;
     }
   } catch {
     // Ignore audio context errors when blocked

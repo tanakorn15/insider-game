@@ -3,14 +3,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { doc, onSnapshot } from "firebase/firestore";
-import { DECK_LABELS, WORD_BANK } from "@/data/words";
 import { HandDock } from "@/components/HandDock";
+import { LobbyTabletop } from "@/components/LobbyTabletop";
 import { OpponentRail } from "@/components/OpponentRail";
 import { TabletopArena } from "@/components/TabletopArena";
 import { getClientDb } from "@/lib/firebaseClient";
 import { playTactileSound } from "@/lib/sound";
 import type {
-  DeckId,
   PublicRoomState,
   SecretRevealResponse,
 } from "@/lib/types";
@@ -37,7 +36,6 @@ export default function RoomPage() {
 
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [soundEnabled, setSoundEnabled] = useState(true);
-  const [copiedInvite, setCopiedInvite] = useState(false);
   const [pickingGuesser, setPickingGuesser] = useState(false);
   const [depressedKey, setDepressedKey] = useState<string | null>(null);
   const [inspectInfo, setInspectInfo] = useState<{
@@ -57,11 +55,14 @@ export default function RoomPage() {
   const timeoutTriggeredRef = useRef(false);
   const voteTriggeredRef = useRef(false);
 
-  // Load saved session & nickname
+  // Load saved session, nickname & sound preference
   useEffect(() => {
     if (!roomCode) return;
     const savedName = localStorage.getItem("insider_player_name");
     if (savedName) setJoinName(savedName);
+
+    const savedSound = localStorage.getItem("insider_sfx");
+    if (savedSound === "off") setSoundEnabled(false);
 
     const raw = localStorage.getItem(`insider_session_${roomCode}`);
     if (raw) {
@@ -311,14 +312,6 @@ export default function RoomPage() {
     }
   }
 
-  function handleCopyInvite() {
-    const url = `${window.location.origin}/room/${roomCode}`;
-    navigator.clipboard.writeText(url).then(() => {
-      setCopiedInvite(true);
-      setTimeout(() => setCopiedInvite(false), 2000);
-    });
-  }
-
   function cycleMemo(targetId: string) {
     setPrivateMemos((prev) => {
       const cur = prev[targetId];
@@ -440,144 +433,23 @@ export default function RoomPage() {
 
   // ==================== LOBBY TABLETOP VIEW ====================
   if (room.status === "lobby") {
-    const slots = Array.from({ length: 8 }, (_, idx) => room.players[idx] ?? null);
-
     return (
-      <main className="tabletop-stage">
-        <div className="table-overhead-lamp" aria-hidden="true" />
-        <section className="lobby-table">
-          <div className="lobby-playmat">
-            <header className="lobby-header">
-              <div>
-                <span className="case-seal mono">
-                  CASE #{String(room.caseNumber).padStart(3, "0")} • ROOM{" "}
-                  {room.code}
-                </span>
-                <h1>INSIDER // TABLETOP BRIEFING</h1>
-              </div>
-              <div className="lobby-header-actions">
-                <button
-                  type="button"
-                  className="chip-action mono"
-                  onClick={() => setSoundEnabled((v) => !v)}
-                >
-                  {soundEnabled ? "🔊" : "🔇"}
-                </button>
-                <button
-                  type="button"
-                  className="chip-action mono"
-                  onClick={handleCopyInvite}
-                >
-                  {copiedInvite ? "คัดลอกลิงก์แล้ว!" : "คัดลอกลิงก์ Discord"}
-                </button>
-              </div>
-            </header>
-
-            {error && <div className="error-banner">{error}</div>}
-
-            {/* 8 Table Seat Slots */}
-            <div className="lobby-seats-wrap">
-              <div className="shelf-label mono">
-                ที่นั่งรอบโต๊ะ ({room.players.length} / 8 PLAYERS • ขั้นต่ำ 4 คน)
-              </div>
-              <div className="lobby-seats">
-                {slots.map((p, idx) =>
-                  p ? (
-                    <div
-                      key={p.id}
-                      className="lobby-seat-slot"
-                      data-slot={idx}
-                    >
-                      <span className="token-avatar">{p.name.charAt(0)}</span>
-                      <span>{p.name}</span>
-                      {p.id === room.hostId && (
-                        <span className="host-crown-badge">👑 HOST</span>
-                      )}
-                    </div>
-                  ) : (
-                    <div
-                      key={`empty-${idx}`}
-                      className="lobby-seat-slot is-empty"
-                      data-slot={idx}
-                    >
-                      <span>ที่นั่งว่าง</span>
-                    </div>
-                  )
-                )}
-              </div>
-            </div>
-
-            {/* Physical Deck Boxes */}
-            <div className="deck-shelf">
-              <div className="shelf-label mono">
-                เลือกซองคำศัพท์{" "}
-                {isHost ? "(PHYSICAL DECKS)" : "(HOST เป็นผู้เลือก)"}
-              </div>
-              <div className="deck-pack-row">
-                {(Object.keys(DECK_LABELS) as DeckId[]).map((key) => {
-                  const count =
-                    key === "all"
-                      ? WORD_BANK.length
-                      : WORD_BANK.filter((w) => w.deck === key).length;
-                  return (
-                    <button
-                      key={key}
-                      type="button"
-                      disabled={!isHost || busyAction}
-                      className={`deck-pack ${
-                        room.deck === key ? "is-selected" : ""
-                      }`}
-                      onClick={() =>
-                        void sendAction("set_deck", { deck: key })
-                      }
-                    >
-                      <div className="deck-pack-top">
-                        <strong>{DECK_LABELS[key].name}</strong>
-                        <span className="deck-count-badge">{count} ใบ</span>
-                      </div>
-                      <small>{DECK_LABELS[key].desc}</small>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            {/* Quick Game Settings + Start CTA */}
-            <div className="lobby-bottom-pack">
-              <div className="quick-settings-strip">
-                <div className="setting-item">
-                  <span className="mono setting-lbl">เวลา:</span>
-                  <span className="setting-val mono">05:00</span>
-                </div>
-                <div className="setting-item">
-                  <span className="mono setting-lbl">Master:</span>
-                  <span className="setting-val">สลับวนรอบโต๊ะ</span>
-                </div>
-              </div>
-
-              {isHost ? (
-                <button
-                  type="button"
-                  className="play-primary-btn"
-                  disabled={room.players.length < 4 || busyAction}
-                  onClick={() => void sendAction("start_round")}
-                >
-                  <span>
-                    {room.players.length < 4
-                      ? `รอเพื่อนอีก ${4 - room.players.length} คน...`
-                      : "แจกไพ่บทบาท & เริ่มเกม"}
-                  </span>
-                  <small className="mono">4–8 PLAYERS • DISCORD VOICE</small>
-                </button>
-              ) : (
-                <div className="tray-prompt-pill">
-                  รอ <strong>Host</strong> กดแจกไพ่เริ่มเกมเมื่อเพื่อนเข้า Discord ครบแล้ว...
-                </div>
-              )}
-            </div>
-          </div>
-        </section>
-      </main>
+      <LobbyTabletop
+        room={room}
+        currentPlayerId={currentPlayer.id}
+        isHost={isHost}
+        busyAction={busyAction}
+        soundEnabled={soundEnabled}
+        error={error}
+        onToggleSound={() => {
+          setSoundEnabled((prev) => {
+            const next = !prev;
+            localStorage.setItem("insider_sfx", next ? "on" : "off");
+            return next;
+          });
+        }}
+        onAction={(action, extra) => void sendAction(action, extra)}
+      />
     );
   }
 

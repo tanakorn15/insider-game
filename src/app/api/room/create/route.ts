@@ -40,6 +40,7 @@ export async function POST(req: Request) {
       deck,
       caseNumber: 1,
       masterRotationIndex: 0,
+      masterMode: "random",
       players: [
         {
           id: playerId,

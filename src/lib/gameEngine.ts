@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import type {
+  MasterMode,
   PublicPlayer,
   PublicRoomState,
   Role,
@@ -34,10 +35,14 @@ export function formatMMSS(sec: number): string {
 
 export function assignRoles(
   players: PublicPlayer[],
-  masterRotationIndex: number
+  masterRotationIndex: number,
+  masterMode: MasterMode = "rotate"
 ): { masterId: string; insiderId: string } {
   const count = players.length;
-  const masterIdx = ((masterRotationIndex % count) + count) % count;
+  const masterIdx =
+    masterMode === "random"
+      ? crypto.randomInt(0, count)
+      : ((masterRotationIndex % count) + count) % count;
   const masterId = players[masterIdx].id;
 
   const others = players.filter((p) => p.id !== masterId);

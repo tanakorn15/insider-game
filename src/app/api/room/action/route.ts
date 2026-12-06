@@ -14,6 +14,7 @@ import {
 import type {
   AnswerType,
   DeckId,
+  MasterMode,
   PublicRoomState,
   SecretRoomState,
 } from "@/lib/types";
@@ -66,6 +67,29 @@ export async function POST(req: Request) {
           return { status: 200, payload: { ok: true } };
         }
 
+        case "set_settings": {
+          if (room.status !== "lobby" || playerId !== room.hostId) {
+            return { status: 403, payload: { error: "เฉพาะ Host ใน Lobby เท่านั้น" } };
+          }
+          const patch: Partial<PublicRoomState> = { updatedAt: now };
+          if (body?.phase1DurationSec !== undefined) {
+            const dur = Number(body.phase1DurationSec);
+            if (dur !== 180 && dur !== 300) {
+              return { status: 400, payload: { error: "เวลาไม่ถูกต้อง" } };
+            }
+            patch.phase1DurationSec = dur;
+          }
+          if (body?.masterMode !== undefined) {
+            const mode = body.masterMode as MasterMode;
+            if (mode !== "random" && mode !== "rotate") {
+              return { status: 400, payload: { error: "โหมด Master ไม่ถูกต้อง" } };
+            }
+            patch.masterMode = mode;
+          }
+          tx.update(roomRef, patch);
+          return { status: 200, payload: { ok: true } };
+        }
+
         case "start_round": {
           const canStart =
             (room.status === "lobby" && playerId === room.hostId) ||
@@ -83,11 +107,17 @@ export async function POST(req: Request) {
 
           const nextRotation =
             room.status === "lobby" ? 0 : room.masterRotationIndex + 1;
-          const { masterId, insiderId } = assignRoles(room.players, nextRotation);
+          const masterMode = room.masterMode ?? "rotate";
+          const { masterId, insiderId } = assignRoles(
+            room.players,
+            nextRotation,
+            masterMode
+          );
           const picked = pickRandomWord(room.deck, room.usedWords);
           const nextUsed = [...room.usedWords, picked.word].slice(-80);
           const nextCase =
             room.status === "lobby" ? room.caseNumber : room.caseNumber + 1;
+          const roundDuration = room.phase1DurationSec || PHASE1_DURATION_SEC;
 
           tx.update(roomRef, {
             status: "phase1",
@@ -97,7 +127,7 @@ export async function POST(req: Request) {
             guesserId: null,
             pingedPlayerId: null,
             pingExpiresAt: 0,
-            phase1DurationSec: PHASE1_DURATION_SEC,
+            phase1DurationSec: roundDuration,
             phaseStartedAt: now,
             phase2DurationSec: 0,
             skipUsed: false,
@@ -162,11 +192,14 @@ export async function POST(req: Request) {
 
           const rem = computePhaseRemaining(room, now);
           if (rem <= 0) {
+            const mins = Math.round(
+              (room.phase1DurationSec || PHASE1_DURATION_SEC) / 60
+            );
             tx.update(roomRef, {
               status: "timeout",
               verdict: {
                 winners: "none",
-                title: "หมดเวลา 5 นาที — แพ้ร่วมกันทั้งหมด!",
+                title: `หมดเวลา ${mins} นาที — แพ้ร่วมกันทั้งหมด!`,
                 detail: `ไม่มีใครทายคำลับ "${secret.word}" ทันเวลา ทุกคนแพ้ร่วมกัน`,
                 word: secret.word,
                 category: secret.category,
@@ -253,11 +286,14 @@ export async function POST(req: Request) {
           if (rem > 0) {
             return { status: 409, payload: { error: "ยังไม่หมดเวลา" } };
           }
+          const mins = Math.round(
+            (room.phase1DurationSec || PHASE1_DURATION_SEC) / 60
+          );
           tx.update(roomRef, {
             status: "timeout",
             verdict: {
               winners: "none",
-              title: "หมดเวลา 5 นาที — แพ้ร่วมกันทั้งหมด!",
+              title: `หมดเวลา ${mins} นาที — แพ้ร่วมกันทั้งหมด!`,
               detail: `ไม่มีใครทายคำลับ "${secret.word}" ทันเวลา ทุกคนแพ้ร่วมกัน`,
               word: secret.word,
               category: secret.category,
