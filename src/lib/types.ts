@@ -6,6 +6,7 @@ export type Role = "master" | "insider" | "commoner";
 
 export type GameStatus =
   | "lobby"
+  | "roleReveal"
   | "phase1"
   | "phase2"
   | "voteA"
@@ -87,6 +88,7 @@ export interface PublicRoomState {
   phase2DurationSec: number;
   phase2PausedAt?: number | null;
   phase2PausedRemainingSec?: number | null;
+  roleReadyIds?: string[];
   readyToVoteIds?: string[];
   skipUsed: boolean;
   signals: SignalEntry[];

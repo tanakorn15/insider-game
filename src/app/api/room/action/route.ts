@@ -51,10 +51,11 @@ function buildRoundStartData(
   const nextCase =
     room.status === "lobby" ? room.caseNumber : room.caseNumber + 1;
   const roundDuration = room.phase1DurationSec || PHASE1_DURATION_SEC;
+  const initialBotReadyIds = players.filter((p) => p.isBot).map((p) => p.id);
 
   return {
     roomPatch: {
-      status: "phase1",
+      status: "roleReveal",
       hostId,
       players,
       caseNumber: nextCase,
@@ -64,10 +65,11 @@ function buildRoundStartData(
       pingedPlayerId: null,
       pingExpiresAt: 0,
       phase1DurationSec: roundDuration,
-      phaseStartedAt: now,
+      phaseStartedAt: 0,
       phase2DurationSec: 0,
       phase2PausedAt: null,
       phase2PausedRemainingSec: null,
+      roleReadyIds: initialBotReadyIds,
       readyToVoteIds: [],
       skipUsed: false,
       signals: [],
@@ -117,6 +119,7 @@ function buildLobbyResetData(
       phase2DurationSec: 0,
       phase2PausedAt: null,
       phase2PausedRemainingSec: null,
+      roleReadyIds: [],
       readyToVoteIds: [],
       skipUsed: false,
       signals: [],
@@ -334,6 +337,7 @@ function removePlayersAndReconcile(
     : room.hostId;
 
   const isActiveMatch =
+    room.status === "roleReveal" ||
     room.status === "phase1" ||
     room.status === "phase2" ||
     room.status === "voteA" ||
@@ -396,6 +400,9 @@ function removePlayersAndReconcile(
     }
   }
 
+  const nextRoleReadyIds = (room.roleReadyIds ?? []).filter(
+    (id) => !removeSet.has(id)
+  );
   const nextReadyToVoteIds = (room.readyToVoteIds ?? []).filter(
     (id) => !removeSet.has(id)
   );
@@ -429,7 +436,14 @@ function removePlayersAndReconcile(
   let extraRoomPatch: Partial<PublicRoomState> = {};
   let extraVotesB: Record<string, string> | undefined;
 
-  if (room.status === "voteA") {
+  if (room.status === "roleReveal") {
+    if (nextRoleReadyIds.length >= remainingPlayers.length) {
+      extraRoomPatch = {
+        status: "phase1",
+        phaseStartedAt: now,
+      };
+    }
+  } else if (room.status === "voteA") {
     const res = advanceVoteAIfReady(
       workingRoom,
       workingSecret,
@@ -469,6 +483,7 @@ function removePlayersAndReconcile(
     roomPatch: {
       players: remainingPlayers,
       hostId: nextHostId,
+      roleReadyIds: nextRoleReadyIds,
       readyToVoteIds: nextReadyToVoteIds,
       voteASubmittedIds: nextVoteASubmittedIds,
       voteBSubmittedIds: nextVoteBSubmittedIds,
@@ -803,6 +818,38 @@ export async function POST(req: Request) {
           );
           tx.update(roomRef, started.roomPatch);
           tx.update(secretRef, started.secretPatch);
+          return { status: 200, payload: { ok: true } };
+        }
+
+        case "confirm_role_ready": {
+          if (room.status === "phase1") {
+            return { status: 200, payload: { ok: true } };
+          }
+          if (room.status !== "roleReveal") {
+            return {
+              status: 409,
+              payload: { error: "ไม่อยู่ในช่วงเปิดไพ่บทบาท" },
+            };
+          }
+          const botIds = room.players.filter((p) => p.isBot).map((p) => p.id);
+          const nextRoleReadyIds = Array.from(
+            new Set([...(room.roleReadyIds ?? []), ...botIds, playerId])
+          );
+          if (nextRoleReadyIds.length >= room.players.length) {
+            tx.update(roomRef, {
+              status: "phase1",
+              phaseStartedAt: now,
+              roleReadyIds: nextRoleReadyIds,
+              ...expiredKickClear,
+              updatedAt: now,
+            });
+          } else {
+            tx.update(roomRef, {
+              roleReadyIds: nextRoleReadyIds,
+              ...expiredKickClear,
+              updatedAt: now,
+            });
+          }
           return { status: 200, payload: { ok: true } };
         }
 

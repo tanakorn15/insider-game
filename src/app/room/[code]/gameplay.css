@@ -2937,3 +2937,512 @@
   background: rgba(34, 122, 91, 0.12);
   color: #166534;
 }
+
+/* ==========================================================================
+   ROLE REVEAL PHASE ("roleReveal" — 3D FLIP ROLE CARD + BRIEFING TRACKER)
+   ========================================================================== */
+.seat-unit.is-self-reveal .seat-placard {
+  border-color: #D9A441;
+  border-bottom-color: #8F651C;
+  box-shadow:
+    0 0 0 2px rgba(217, 164, 65, 0.8),
+    0 0 18px rgba(217, 164, 65, 0.35);
+}
+
+.seat-unit.is-role-ready .seat-placard {
+  border-color: #227A5B;
+  border-bottom-color: #154E3A;
+}
+
+.seat-unit.is-role-ready .seat-role-card {
+  background: linear-gradient(150deg, #278C68 0%, #15523C 100%);
+  color: #F5EFE4;
+}
+
+.reveal-status-dot {
+  margin-left: auto;
+  width: 9px;
+  height: 9px;
+  border-radius: 9999px;
+  flex-shrink: 0;
+}
+
+.reveal-status-dot.is-ready {
+  background: #227A5B;
+}
+
+.reveal-status-dot.is-viewing {
+  background: rgba(217, 164, 65, 0.45);
+}
+
+.reveal-layout {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 44px;
+}
+
+.role-card-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.role-card-scene {
+  perspective: 1200px;
+  width: 224px;
+  height: 314px;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.role-card-inner {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  transform-style: preserve-3d;
+  transition: transform 620ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.role-card-scene.is-flipped .role-card-inner {
+  transform: rotateY(180deg);
+}
+
+@keyframes roleCardInviteGlow {
+  0%, 100% {
+    box-shadow: 0 18px 38px rgba(0, 0, 0, 0.7), 0 0 0 0 rgba(217, 164, 65, 0.45);
+  }
+  50% {
+    box-shadow: 0 22px 44px rgba(0, 0, 0, 0.78), 0 0 26px 2px rgba(217, 164, 65, 0.35);
+  }
+}
+
+.role-card-face {
+  position: absolute;
+  inset: 0;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  border-radius: 16px;
+  overflow: hidden;
+  box-shadow: 0 20px 42px rgba(0, 0, 0, 0.72);
+}
+
+.role-face-back {
+  background: linear-gradient(152deg, #C82333 0%, #861420 58%, #4F0A12 100%);
+  border: 5px solid #F5EFE4;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  text-align: center;
+  animation: roleCardInviteGlow 2.4s ease-in-out infinite;
+}
+
+.role-card-scene.is-flipped .role-face-back {
+  animation: none;
+}
+
+.role-back-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.role-back-stamp {
+  position: relative;
+  z-index: 2;
+  margin-top: 84px;
+  padding: 4px 12px;
+  border-radius: 5px;
+  border: 2px solid rgba(245, 239, 228, 0.9);
+  background: rgba(116, 17, 27, 0.9);
+  transform: rotate(-3deg);
+  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.35);
+}
+
+.role-back-stamp-text {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.18em;
+  color: #F5EFE4;
+  text-transform: uppercase;
+}
+
+.role-back-title {
+  position: relative;
+  z-index: 2;
+  margin: 12px 0 0;
+  font-size: 14px;
+  font-weight: 600;
+  color: #F5EFE4;
+  line-height: 1.35;
+}
+
+.role-back-sub {
+  position: relative;
+  z-index: 2;
+  margin-top: 4px;
+  font-size: 10.5px;
+  color: rgba(242, 203, 120, 0.9);
+}
+
+.role-face-front {
+  transform: rotateY(180deg);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 14px 13px;
+  text-align: center;
+}
+
+.role-face-front.theme-master {
+  background: linear-gradient(180deg, #FAF6EE 0%, #EADEC8 100%);
+  color: #1C1917;
+  border: 4px solid #D9A441;
+}
+
+.role-face-front.theme-insider {
+  background: linear-gradient(158deg, #B81D2B 0%, #630D16 55%, #1A080C 100%);
+  color: #F5EFE4;
+  border: 4px solid #D9A441;
+}
+
+.role-face-front.theme-commoner {
+  background: linear-gradient(180deg, #F8F4EC 0%, #E3DDD2 100%);
+  color: #1C1917;
+  border: 4px solid #8A8177;
+}
+
+.role-front-head {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 9.5px;
+  font-weight: 700;
+  padding-bottom: 4px;
+  border-bottom: 1px solid rgba(28, 25, 23, 0.16);
+  color: #5C544E;
+}
+
+.role-face-front.theme-insider .role-front-head {
+  border-bottom-color: rgba(217, 164, 65, 0.35);
+  color: #F2CB78;
+}
+
+.card-art-svg {
+  width: 96px;
+  height: 96px;
+  margin: auto 0;
+}
+
+.card-title-en {
+  font-family: var(--font-display), var(--font-heading), "Cinzel", serif;
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  line-height: 1.2;
+}
+
+.card-title-th {
+  font-size: 12px;
+  font-weight: 600;
+  margin-top: 2px;
+}
+
+.role-face-front.theme-master .card-title-th {
+  color: #8F651C;
+}
+
+.role-face-front.theme-insider .card-title-th {
+  color: #F2CB78;
+}
+
+.role-face-front.theme-commoner .card-title-th {
+  color: #5C544E;
+}
+
+.role-word-slip {
+  margin-top: 10px;
+  width: 100%;
+  border-radius: 8px;
+  padding: 6px 10px;
+  border: 1px solid rgba(28, 25, 23, 0.15);
+  background: rgba(28, 25, 23, 0.07);
+  color: #5C544E;
+}
+
+.role-word-slip.is-master {
+  background: #230E12;
+  border-color: rgba(217, 164, 65, 0.55);
+  color: #F2CB78;
+}
+
+.role-word-slip.is-insider {
+  background: rgba(0, 0, 0, 0.45);
+  border-color: rgba(217, 164, 65, 0.55);
+  color: #F2CB78;
+}
+
+.role-word-label {
+  display: block;
+  font-size: 9.5px;
+  opacity: 0.8;
+  line-height: 1.1;
+}
+
+.card-word-text {
+  display: block;
+  margin-top: 2px;
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+@keyframes roleCardShake {
+  0%, 100% { transform: translateX(0); }
+  25% { transform: translateX(-6px) rotate(-1.5deg); }
+  75% { transform: translateX(6px) rotate(1.5deg); }
+}
+
+.animate-role-shake {
+  animation: roleCardShake 320ms ease-in-out;
+}
+
+/* Right Column: Briefing & Ready Tracker */
+.reveal-briefing-col {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  text-align: left;
+  max-width: 384px;
+  width: 100%;
+  gap: 12px;
+}
+
+.briefing-status-pill {
+  padding: 4px 12px;
+  border-radius: 9999px;
+  background: rgba(0, 0, 0, 0.45);
+  border: 1px solid rgba(217, 164, 65, 0.35);
+  font-size: 10.5px;
+  color: #F2CB78;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.briefing-title {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 700;
+  color: #F5EFE4;
+  line-height: 1.3;
+}
+
+.briefing-mission {
+  margin: 0;
+  font-size: 14px;
+  color: rgba(245, 239, 228, 0.82);
+  line-height: 1.6;
+}
+
+.briefing-desc-extra {
+  width: 100%;
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.35);
+  border: 1px solid rgba(217, 164, 65, 0.22);
+  padding: 8px 12px;
+  font-size: 11px;
+  color: rgba(245, 239, 228, 0.68);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  line-height: 1.4;
+}
+
+.ready-tracker-card {
+  width: 100%;
+  border-radius: 12px;
+  background: rgba(0, 0, 0, 0.42);
+  border: 1px solid rgba(217, 164, 65, 0.28);
+  padding: 10px 14px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.ready-tracker-head {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11px;
+  color: rgba(245, 239, 228, 0.82);
+}
+
+.ready-tokens-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ready-token {
+  width: 30px;
+  height: 30px;
+  border-radius: 9999px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 700;
+  transition: all 220ms ease;
+}
+
+.ready-token.token-ready {
+  background: radial-gradient(circle at 35% 30%, #34D399 0%, #1C6B4F 100%);
+  color: #F5EFE4;
+  border: 2px solid #FAF6EE;
+  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.5);
+}
+
+.ready-token.token-waiting {
+  background: rgba(14, 4, 7, 0.5);
+  color: rgba(245, 239, 228, 0.35);
+  border: 1.5px dashed rgba(217, 164, 65, 0.4);
+}
+
+/* Zone 3: Flip Tile & Confirmed Wax Seal */
+.reveal-flip-tile {
+  flex: 1;
+  width: 100%;
+  background: linear-gradient(180deg, #FAF6EE 0%, #EAE1D1 100%);
+  color: #1C1917;
+  border: 1px solid rgba(28, 25, 23, 0.16);
+  border-bottom: 5px solid #B88324;
+  border-radius: 12px;
+  padding: 10px 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  cursor: pointer;
+  box-shadow: 0 8px 16px rgba(0, 0, 0, 0.45);
+  transition: transform 90ms ease, box-shadow 120ms ease;
+}
+
+.reveal-flip-tile:active {
+  transform: translateY(3px);
+  border-bottom-width: 2px;
+}
+
+.wax-seal-btn.is-confirmed {
+  background: radial-gradient(circle at 35% 30%, #2D9A74 0%, #1E6D51 70%, #104231 100%);
+  box-shadow:
+    0 5px 0 #0B2D21,
+    0 10px 22px rgba(0, 0, 0, 0.65),
+    inset 0 0 0 3px rgba(110, 231, 183, 0.25);
+}
+
+.wax-seal-btn.is-locked-hint {
+  opacity: 0.48;
+  filter: grayscale(0.42);
+}
+
+.reveal-table-toast {
+  position: fixed;
+  bottom: 96px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 70;
+  padding: 8px 16px;
+  border-radius: 9999px;
+  background: #F5EFE4;
+  color: #1C1917;
+  border: 2px solid #D9A441;
+  font-size: 12px;
+  font-weight: 700;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.65);
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+/* Role Reveal Responsive Adjustments */
+@media (max-width: 1024px) {
+  .reveal-layout {
+    gap: 24px;
+  }
+  .role-card-scene {
+    width: 196px;
+    height: 274px;
+  }
+}
+
+@media (max-width: 767px) {
+  .reveal-layout {
+    flex-direction: column;
+    gap: 14px;
+    margin: auto 0;
+  }
+  .reveal-briefing-col {
+    align-items: center;
+    text-align: center;
+    gap: 8px;
+  }
+  .briefing-title {
+    font-size: 18px;
+  }
+  .briefing-mission {
+    font-size: 12.5px;
+  }
+  .briefing-desc-extra {
+    display: none;
+  }
+  .role-card-scene {
+    width: 186px;
+    height: 260px;
+  }
+}
+
+@media (max-height: 540px) and (orientation: landscape) {
+  .reveal-layout {
+    flex-direction: row;
+    gap: 14px;
+  }
+  .role-card-scene {
+    width: 144px;
+    height: 202px;
+  }
+  .card-art-svg {
+    width: 58px;
+    height: 58px;
+  }
+  .card-title-en {
+    font-size: 14px;
+  }
+  .card-word-text {
+    font-size: 14px;
+  }
+  .briefing-title {
+    font-size: 16px;
+  }
+  .briefing-mission {
+    font-size: 11.5px;
+    line-height: 1.4;
+  }
+  .briefing-desc-extra {
+    display: none;
+  }
+  .reveal-flip-tile {
+    padding: 8px 10px;
+  }
+}

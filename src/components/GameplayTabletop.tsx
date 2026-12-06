@@ -76,6 +76,10 @@ export function GameplayTabletop({
 }: GameplayTabletopProps) {
   const router = useRouter();
   const [isCardFlipped, setIsCardFlipped] = useState(false);
+  const [hasPeekedRole, setHasPeekedRole] = useState(false);
+  const [roleCardShaking, setRoleCardShaking] = useState(false);
+  const [roleToast, setRoleToast] = useState<string | null>(null);
+  const roleToastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [lockShaking, setLockShaking] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [hourglassFlipped, setHourglassFlipped] = useState(true);
@@ -103,6 +107,7 @@ export function GameplayTabletop({
       ? WORD_BANK.length
       : WORD_BANK.filter((w) => w.deck === room.deck).length;
 
+  const isRoleReveal = room.status === "roleReveal";
   const isPhase1 = room.status === "phase1";
   const isPhase2 = room.status === "phase2";
   const isVoteA = room.status === "voteA";
@@ -115,7 +120,14 @@ export function GameplayTabletop({
   // Reset per-phase local states & trigger dramatic verdict flip
   useEffect(() => {
     setIsCardFlipped(false);
-    if (room.status === "phase1") {
+    if (room.status === "roleReveal") {
+      setHasPeekedRole(false);
+      setRoleToast(null);
+      setCircledClues({});
+      setV1Choice(null);
+      setV2TargetId(null);
+      setVerdictRevealed(false);
+    } else if (room.status === "phase1") {
       setCircledClues({});
       setV1Choice(null);
       setV2TargetId(null);
@@ -133,6 +145,12 @@ export function GameplayTabletop({
       return () => clearTimeout(t);
     }
   }, [room.caseNumber, room.skipUsed, room.status]);
+
+  useEffect(() => {
+    return () => {
+      if (roleToastTimerRef.current) clearTimeout(roleToastTimerRef.current);
+    };
+  }, []);
 
   // Reset tie-break local target when entering tieCandidates
   useEffect(() => {
@@ -164,6 +182,9 @@ export function GameplayTabletop({
 
   // Sound cues on phase transitions
   useEffect(() => {
+    if (prevStatusRef.current === "roleReveal" && room.status === "phase1") {
+      playTactileSound("chime", soundEnabled);
+    }
     if (prevStatusRef.current === "phase1" && room.status === "phase2") {
       playTactileSound("chime", soundEnabled);
     }
@@ -203,7 +224,9 @@ export function GameplayTabletop({
       : "เวลาจับผิด (เท่าเวลาที่ใช้ทาย)"
     : "ลงคะแนนตัดสิน";
 
-  const phasePillLabel = isPhase1
+  const phasePillLabel = isRoleReveal
+    ? "เตรียมตัว // เปิดไพ่บทบาท"
+    : isPhase1
     ? "ช่วงที่ 1 // สืบหาคำลับ"
     : isPhase2
     ? "ช่วงที่ 2 // สอบสวนจับผิด"
@@ -213,11 +236,84 @@ export function GameplayTabletop({
     ? "โหวต 2 // ชี้ตัว INSIDER"
     : "VERDICT // เปิดไพ่เฉลยคดี";
 
-  const phasePillTone = isVerdict
-    ? "is-brass"
-    : isPhase2 || isVoteA || isVoteB
-    ? "is-crimson"
-    : "";
+  const phasePillTone =
+    isRoleReveal || isVerdict
+      ? "is-brass"
+      : isPhase2 || isVoteA || isVoteB
+      ? "is-crimson"
+      : "";
+
+  const roleReadyIds = room.roleReadyIds ?? [];
+  const isSelfRoleReady = roleReadyIds.includes(currentPlayerId);
+
+  const revealMeta =
+    role === "master"
+      ? {
+          en: "MASTER",
+          th: "ผู้กุมคำลับ",
+          themeClass: "theme-master",
+          wordSlipClass: "is-master",
+          badgeText: "ROLE: MASTER • ผู้คุมเกม",
+          heading: "คุณคือ MASTER (ผู้กุมคำลับ)",
+          mission:
+            "คุณรู้คำลับประจำรอบ ตอบคำถามของเพื่อนได้แค่ “ใช่ / ไม่ใช่ / ไม่รู้” และคอยจับตาดูว่าใครคือไส้ศึก!",
+          wordLabel: "คำลับประจำรอบ",
+          wordValue: secret?.word ?? "...",
+        }
+      : role === "insider"
+      ? {
+          en: "INSIDER",
+          th: "ไส้ศึกแฝงตัว",
+          themeClass: "theme-insider",
+          wordSlipClass: "is-insider",
+          badgeText: "ROLE: INSIDER • ความลับสูงสุด",
+          heading: "คุณคือ INSIDER (ไส้ศึกแฝงตัว)",
+          mission:
+            "คุณแอบรู้คำลับ! จงช่วยชี้นำให้เพื่อนทายคำลับให้ทันเวลา โดยทำตัวให้เนียนที่สุดอย่าให้ถูกจับได้",
+          wordLabel: "คำลับที่คุณแอบรู้",
+          wordValue: secret?.word ?? "...",
+        }
+      : {
+          en: "COMMONER",
+          th: "ชาวบ้านผู้สืบสวน",
+          themeClass: "theme-commoner",
+          wordSlipClass: "",
+          badgeText: "ROLE: COMMONER • ทีมสืบสวน",
+          heading: "คุณคือ COMMONER (ชาวบ้าน)",
+          mission:
+            "ช่วยกันถามคำถาม Master เพื่อทายคำลับให้ทันเวลา แล้วร่วมกันจับผิดว่าใครแอบรู้คำลับอยู่ก่อนแล้ว!",
+          wordLabel: "คำลับประจำรอบ",
+          wordValue: "??? (ยังไม่รู้)",
+        };
+
+  function showRoleToast(msg: string) {
+    setRoleToast(msg);
+    if (roleToastTimerRef.current) clearTimeout(roleToastTimerRef.current);
+    roleToastTimerRef.current = setTimeout(() => setRoleToast(null), 1800);
+  }
+
+  function handleRoleRevealFlip() {
+    setIsCardFlipped((prev) => {
+      const next = !prev;
+      if (next) setHasPeekedRole(true);
+      return next;
+    });
+    playTactileSound("flip", soundEnabled);
+  }
+
+  function handleConfirmRoleReady() {
+    if (busyAction || isSelfRoleReady) return;
+    if (!hasPeekedRole) {
+      setRoleCardShaking(false);
+      requestAnimationFrame(() => setRoleCardShaking(true));
+      playTactileSound("lock", soundEnabled);
+      showRoleToast("กรุณาเปิดดูไพ่บทบาทก่อนกดพร้อม!");
+      return;
+    }
+    setIsCardFlipped(false);
+    playTactileSound("stamp", soundEnabled);
+    onAction("confirm_role_ready");
+  }
 
   const pingActive = Boolean(
     room.pingedPlayerId && nowMs < room.pingExpiresAt
@@ -537,6 +633,8 @@ export function GameplayTabletop({
               const votedV1 = isVoteA && room.voteASubmittedIds.includes(p.id);
               const votedV2 = isVoteB && room.voteBSubmittedIds.includes(p.id);
               const isV2Picked = isVoteB && p.id === v2TargetId;
+              const isRoleReady = isRoleReveal && roleReadyIds.includes(p.id);
+              const isSelfInReveal = isRoleReveal && p.id === currentPlayerId;
 
               const arc = getArcTransform(idx, room.players.length);
               const initial = Array.from(p.name)[0] ?? "?";
@@ -556,6 +654,8 @@ export function GameplayTabletop({
               const unitCls = [
                 "seat-unit",
                 highlightCls,
+                isSelfInReveal ? "is-self-reveal" : "",
+                isRoleReady ? "is-role-ready" : "",
                 isPhase2 && isPlayerMaster ? "is-master-seat" : "",
                 !isInteractiveSeat || isMasterLockedInPhase2
                   ? "is-master-locked"
@@ -571,7 +671,9 @@ export function GameplayTabletop({
               let roleCardCls = "seat-role-card";
               let cardSymbol = "✦";
 
-              if (isVerdict) {
+              if (isRoleReveal) {
+                cardSymbol = isRoleReady ? "✓" : "✦";
+              } else if (isVerdict) {
                 if (isRevealedInsider) {
                   roleCardCls = "seat-role-card rc-insider";
                   cardSymbol = "I";
@@ -677,6 +779,14 @@ export function GameplayTabletop({
                     )}
 
                     {/* Right-side role/vote badges */}
+                    {isRoleReveal && (
+                      <span
+                        className={`reveal-status-dot ${
+                          isRoleReady ? "is-ready" : "is-viewing"
+                        }`}
+                        title={isRoleReady ? "พร้อมแล้ว" : "กำลังดูไพ่"}
+                      />
+                    )}
                     {isPhase2 && isPlayerMaster && (
                       <span className="seat-role-badge-right" title="Master">
                         👑
@@ -791,6 +901,296 @@ export function GameplayTabletop({
                     </div>
                   </div>
                 )}
+              </div>
+            )}
+
+            {/* ============================================================
+                 MAT VIEW 0: ROLE REVEAL — 3D FLIP ROLE CARD + BRIEFING
+                 ============================================================ */}
+            {isRoleReveal && (
+              <div className="reveal-layout">
+                {/* LEFT: HERO 3D FLIPPABLE ROLE CARD */}
+                <div className="role-card-col">
+                  <div
+                    role="button"
+                    tabIndex={0}
+                    onClick={handleRoleRevealFlip}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        handleRoleRevealFlip();
+                      }
+                    }}
+                    onAnimationEnd={() => setRoleCardShaking(false)}
+                    className={`role-card-scene ${
+                      isCardFlipped ? "is-flipped" : ""
+                    } ${roleCardShaking ? "animate-role-shake" : ""}`}
+                    aria-label="ไพ่บทบาทของคุณ แตะเพื่อพลิกดู"
+                  >
+                    <div className="role-card-inner">
+                      {/* BACK: ANTI-PEEK FACE-DOWN COVER */}
+                      <div className="role-card-face role-face-back">
+                        <svg
+                          className="role-back-svg"
+                          viewBox="0 0 220 310"
+                          fill="none"
+                          aria-hidden="true"
+                        >
+                          <rect
+                            x="12"
+                            y="12"
+                            width="196"
+                            height="286"
+                            rx="8"
+                            stroke="#D9A441"
+                            strokeOpacity="0.7"
+                            strokeWidth="1.4"
+                          />
+                          <polygon
+                            points="110,30 186,155 110,280 34,155"
+                            stroke="#D9A441"
+                            strokeOpacity="0.28"
+                            strokeWidth="1"
+                          />
+                          <g transform="translate(110, 108)">
+                            <circle
+                              cx="0"
+                              cy="0"
+                              r="34"
+                              fill="#18060A"
+                              fillOpacity="0.48"
+                              stroke="#F2CB78"
+                              strokeWidth="1.5"
+                            />
+                            <path
+                              d="M-20 0 Q0 -14 20 0 Q0 14 -20 0 Z"
+                              fill="#F5EFE4"
+                            />
+                            <circle cx="0" cy="0" r="6.5" fill="#C82333" />
+                            <circle cx="0" cy="0" r="2.8" fill="#1C1917" />
+                          </g>
+                        </svg>
+
+                        <div className="role-back-stamp">
+                          <span className="role-back-stamp-text font-mono-sp">
+                            YOUR ROLE
+                          </span>
+                        </div>
+
+                        <p className="role-back-title font-ui">
+                          แตะเพื่อเปิดดูบทบาท
+                        </p>
+                        <span className="role-back-sub font-body">
+                          ระวังเพื่อนแอบมองหน้าจอ!
+                        </span>
+
+                        <span className="peel-corner" aria-hidden="true" />
+                      </div>
+
+                      {/* FRONT: ROLE ILLUSTRATION + INTEGRATED WORD SLIP */}
+                      <div
+                        className={`role-card-face role-face-front ${revealMeta.themeClass}`}
+                      >
+                        <div className="role-front-head font-mono-sp">
+                          <span>ROLE CARD</span>
+                          <span>#{caseStr}</span>
+                        </div>
+
+                        {role === "master" && (
+                          <svg
+                            className="card-art-svg"
+                            viewBox="0 0 100 100"
+                            fill="none"
+                            aria-hidden="true"
+                          >
+                            <circle
+                              cx="50"
+                              cy="50"
+                              r="42"
+                              fill="#1C1917"
+                              fillOpacity="0.06"
+                              stroke="#B68731"
+                              strokeWidth="1.6"
+                              strokeDasharray="4 4"
+                            />
+                            <path
+                              d="M24 46 L31 24 L43 38 L50 18 L57 38 L69 24 L76 46 Z"
+                              fill="#D9A441"
+                              stroke="#7A5311"
+                              strokeWidth="2"
+                              strokeLinejoin="round"
+                            />
+                            <rect
+                              x="24"
+                              y="48"
+                              width="52"
+                              height="5.5"
+                              rx="2.5"
+                              fill="#966C20"
+                            />
+                            <circle cx="50" cy="67" r="7" fill="#1C1917" />
+                            <path
+                              d="M46.5 72 L44 84 H56 L53.5 72 Z"
+                              fill="#1C1917"
+                            />
+                          </svg>
+                        )}
+
+                        {role === "insider" && (
+                          <svg
+                            className="card-art-svg"
+                            viewBox="0 0 100 100"
+                            fill="none"
+                            aria-hidden="true"
+                          >
+                            <polygon
+                              points="50,12 86,74 14,74"
+                              fill="#160508"
+                              fillOpacity="0.65"
+                              stroke="#F2CB78"
+                              strokeWidth="2.2"
+                              strokeLinejoin="round"
+                            />
+                            <path
+                              d="M26 54 Q50 37 74 54 Q50 71 26 54 Z"
+                              fill="#F5EFE4"
+                              stroke="#1C1917"
+                              strokeWidth="1.6"
+                            />
+                            <circle cx="50" cy="54" r="8.5" fill="#D92B3A" />
+                            <circle cx="50" cy="54" r="3.8" fill="#1C1917" />
+                            <circle cx="52.5" cy="51.5" r="1.5" fill="#FFFFFF" />
+                          </svg>
+                        )}
+
+                        {role === "commoner" && (
+                          <svg
+                            className="card-art-svg"
+                            viewBox="0 0 100 100"
+                            fill="none"
+                            aria-hidden="true"
+                          >
+                            <circle
+                              cx="50"
+                              cy="50"
+                              r="42"
+                              fill="#1C1917"
+                              fillOpacity="0.05"
+                              stroke="#6B645C"
+                              strokeOpacity="0.55"
+                              strokeWidth="1.6"
+                              strokeDasharray="4 4"
+                            />
+                            <circle
+                              cx="44"
+                              cy="43"
+                              r="21"
+                              fill="#FAF6EE"
+                              stroke="#1C1917"
+                              strokeWidth="3.2"
+                            />
+                            <path
+                              d="M30 43 Q44 33 58 43 Q44 53 30 43 Z"
+                              fill="none"
+                              stroke="#C82333"
+                              strokeWidth="2"
+                            />
+                            <circle cx="44" cy="43" r="4" fill="#1C1917" />
+                            <line
+                              x1="60"
+                              y1="59"
+                              x2="77"
+                              y2="76"
+                              stroke="#966C20"
+                              strokeWidth="6"
+                              strokeLinecap="round"
+                            />
+                          </svg>
+                        )}
+
+                        <div style={{ width: "100%" }}>
+                          <div className="card-title-en">{revealMeta.en}</div>
+                          <div className="card-title-th font-ui">
+                            {revealMeta.th}
+                          </div>
+
+                          <div
+                            className={`role-word-slip ${revealMeta.wordSlipClass}`}
+                          >
+                            <span className="role-word-label font-ui">
+                              {revealMeta.wordLabel}
+                            </span>
+                            <strong className="card-word-text font-ui">
+                              {revealMeta.wordValue}
+                            </strong>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* RIGHT: ROLE BRIEFING & READY TRACKER */}
+                <div className="reveal-briefing-col">
+                  <div className="briefing-status-pill font-mono-sp">
+                    {isCardFlipped
+                      ? revealMeta.badgeText
+                      : hasPeekedRole
+                      ? "ซ่อนไพ่แล้ว • พร้อมกดยืนยัน"
+                      : "ANTI-PEEK • แตะไพ่เพื่อเปิดดู"}
+                  </div>
+
+                  <h2 className="briefing-title font-ui">
+                    {isCardFlipped
+                      ? revealMeta.heading
+                      : hasPeekedRole
+                      ? "คุณดูบทบาทเรียบร้อยแล้ว"
+                      : "เปิดดูไพ่บทบาทของคุณ"}
+                  </h2>
+
+                  <p className="briefing-mission font-body">
+                    {isCardFlipped
+                      ? revealMeta.mission
+                      : hasPeekedRole
+                      ? "กดปุ่ม “พร้อมเริ่มเกม” ด้านล่างเพื่อส่งสัญญาณให้โต๊ะเริ่มนับถอยหลัง Phase I"
+                      : "ตรวจสอบให้แน่ใจว่าไม่มีใครมองหน้าจอ จากนั้นแตะที่ไพ่ด้านซ้ายเพื่อดูบทบาทและคำลับประจำรอบ"}
+                  </p>
+
+                  <div className="briefing-desc-extra font-body">
+                    <span style={{ color: "#D9A441", flexShrink: 0 }}>💡</span>
+                    <span>
+                      ทุกบทบาทกดเปิดดูและยืนยันพร้อมในจังหวะเดียวกัน
+                      เพื่อป้องกันการจับพิรุธ
+                    </span>
+                  </div>
+
+                  <div className="ready-tracker-card">
+                    <div className="ready-tracker-head font-ui">
+                      <span>ผู้เล่นที่พร้อมเริ่มเกม</span>
+                      <strong
+                        className="font-mono-sp"
+                        style={{ color: "#F2CB78" }}
+                      >
+                        {roleReadyIds.length} / {room.players.length} คน
+                      </strong>
+                    </div>
+                    <div className="ready-tokens-row">
+                      {room.players.map((p, i) => {
+                        const ok = i < roleReadyIds.length;
+                        return (
+                          <div
+                            key={p.id}
+                            className={`ready-token font-mono-sp ${
+                              ok ? "token-ready" : "token-waiting"
+                            }`}
+                          >
+                            {ok ? "✓" : "•"}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
               </div>
             )}
 
@@ -1625,6 +2025,82 @@ export function GameplayTabletop({
                ZONE 3: RECESSED TABLE-RIM TRAY (ADAPTS TO ALL PHASES)
                ================================================================ */}
           <section className="table-rim-tray" aria-label="แผงควบคุมการเล่น">
+            {/* ROLE REVEAL TRAY */}
+            {isRoleReveal && (
+              <div className="tray-row-desktop">
+                <button
+                  type="button"
+                  onClick={handleRoleRevealFlip}
+                  className="reveal-flip-tile"
+                >
+                  <span style={{ fontSize: "20px", lineHeight: 1 }}>
+                    {isCardFlipped ? "🙈" : "👁️"}
+                  </span>
+                  <div style={{ textAlign: "left" }}>
+                    <span
+                      className="font-ui"
+                      style={{
+                        display: "block",
+                        fontSize: "14px",
+                        fontWeight: 700,
+                        color: "#1C1917",
+                        lineHeight: 1.2,
+                      }}
+                    >
+                      {isCardFlipped
+                        ? "คว่ำซ่อนไพ่บทบาท"
+                        : hasPeekedRole
+                        ? "แง้มดูบทบาทอีกครั้ง"
+                        : "เปิดดูไพ่บทบาท"}
+                    </span>
+                    <span
+                      className="font-body"
+                      style={{
+                        display: "block",
+                        fontSize: "11px",
+                        color: "#5C544E",
+                      }}
+                    >
+                      {isCardFlipped
+                        ? "ซ่อนหน้าไพ่หากมีเพื่อนอยู่ใกล้"
+                        : "แตะอีกครั้งเพื่อคว่ำซ่อนทันที"}
+                    </span>
+                  </div>
+                </button>
+
+                <div className="tray-divider" />
+
+                <div className="wax-seal-wrap">
+                  <button
+                    type="button"
+                    disabled={busyAction || isSelfRoleReady}
+                    onClick={handleConfirmRoleReady}
+                    className={`wax-seal-btn ${
+                      isSelfRoleReady
+                        ? "is-confirmed"
+                        : !hasPeekedRole
+                        ? "is-locked-hint"
+                        : ""
+                    }`}
+                    title={
+                      isSelfRoleReady
+                        ? "คุณยืนยันพร้อมแล้ว รอเพื่อนที่เหลือ"
+                        : "กดเมื่อดูบทบาทเสร็จแล้ว"
+                    }
+                  >
+                    <span className="wax-seal-icon">
+                      {isSelfRoleReady ? "⏳" : "✓"}
+                    </span>
+                    <span className="wax-seal-label font-ui">
+                      {isSelfRoleReady
+                        ? `รอเพื่อน (${roleReadyIds.length}/${room.players.length})`
+                        : "พร้อมเริ่มเกม"}
+                    </span>
+                  </button>
+                </div>
+              </div>
+            )}
+
             {/* PHASE I — MASTER POV */}
             {isPhase1 && isMaster && (
               <div className="master-tray-layout">
@@ -2121,6 +2597,12 @@ export function GameplayTabletop({
           </section>
         </div>
       </div>
+
+      {roleToast && (
+        <div className="reveal-table-toast font-ui" role="status">
+          {roleToast}
+        </div>
+      )}
 
       {/* ====================================================================
            MOBILE SLIDE-UP CASE NOTE DRAWER OVERLAY

@@ -152,7 +152,10 @@ export default function RoomPage() {
     if (prevStatusRef.current === "phase1" && room.status === "phase2") {
       playTactileSound("flip", soundEnabled);
     }
-    if (prevStatusRef.current !== room.status && room.status === "phase1") {
+    if (
+      prevStatusRef.current !== room.status &&
+      (room.status === "roleReveal" || room.status === "phase1")
+    ) {
       setPrivateMemos({});
       setPickingGuesser(false);
       timeoutTriggeredRef.current = false;
