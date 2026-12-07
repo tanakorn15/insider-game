@@ -6,6 +6,7 @@ import { DECK_LABELS, WORD_BANK } from "@/data/words";
 import {
   getEligibleKickVoterIds,
   getKickMajorityCount,
+  validateKickTarget,
 } from "@/lib/roomRules";
 import { playTactileSound } from "@/lib/sound";
 import type {
@@ -340,6 +341,9 @@ export function GameplayTabletop({
   const kickSecLeft = activeKickVote
     ? Math.max(0, Math.ceil((activeKickVote.expiresAt - nowMs) / 1000))
     : 0;
+  const kickableTargets = room.players.filter(
+    (p) => p.id !== currentPlayerId && p.id !== room.hostId
+  );
   const canVoteKickNow = Boolean(
     activeKickVote &&
       kickEligibleVoters.includes(currentPlayerId) &&
@@ -512,13 +516,21 @@ export function GameplayTabletop({
             <div className="room-meta-right">
               <button
                 type="button"
-                disabled={busyAction || Boolean(activeKickVote)}
+                disabled={
+                  busyAction ||
+                  Boolean(activeKickVote) ||
+                  kickableTargets.length === 0
+                }
                 onClick={() => {
                   setPickingKickTarget(true);
                   playTactileSound("flip", soundEnabled);
                 }}
                 className="gp-kick-btn font-ui"
-                title="เสนอโหวตเตะผู้เล่น"
+                title={
+                  kickableTargets.length === 0
+                    ? "ไม่มีผู้เล่นที่สามารถโหวตเตะได้"
+                    : "เสนอโหวตเตะผู้เล่น"
+                }
               >
                 {activeKickVote ? "⏳ กำลังโหวตเตะ" : "👢 โหวตเตะ"}
               </button>
@@ -2799,48 +2811,55 @@ export function GameplayTabletop({
                 color: "#5C544E",
               }}
             >
-              นับผลจากเสียงส่วนมากของคนในโต๊ะ หากเตะผู้ถือบทบาทสำคัญ (Master /
-              Insider / ผู้ทายถูก) ระบบจะเริ่มรอบใหม่ให้อัตโนมัติ
+              นับผลจากเสียงโหวตเกิน 50% ของคนในโต๊ะ (ไม่สามารถเตะ Host ได้)
+              หากเตะผู้ถือบทบาทสำคัญ (Master / Insider / ผู้ทายถูก)
+              ระบบจะเริ่มรอบใหม่ให้อัตโนมัติ
             </p>
 
             <div className="gp-guesser-grid">
-              {room.players
-                .filter((p) => p.id !== currentPlayerId)
-                .map((p) => {
-                  const isBot = Boolean(p.isBot);
-                  const isTargetMaster = p.id === room.masterId;
-                  const isTargetHost = p.id === room.hostId;
+              {kickableTargets.map((p) => {
+                const isBot = Boolean(p.isBot);
+                const isTargetMaster = p.id === room.masterId;
+                const kickValidation = validateKickTarget(
+                  room.players,
+                  currentPlayerId,
+                  p.id,
+                  room.hostId
+                );
 
-                  return (
-                    <button
-                      key={p.id}
-                      type="button"
-                      disabled={busyAction || Boolean(activeKickVote)}
-                      onClick={() => {
-                        setPickingKickTarget(false);
-                        playTactileSound("stamp", soundEnabled);
-                        onAction("start_kick_vote", { targetId: p.id });
-                      }}
-                      className="gp-guesser-btn font-ui"
+                return (
+                  <button
+                    key={p.id}
+                    type="button"
+                    disabled={
+                      busyAction ||
+                      Boolean(activeKickVote) ||
+                      !kickValidation.ok
+                    }
+                    title={
+                      kickValidation.ok
+                        ? `เสนอโหวตเตะ ${p.name} (ต้องการ ${kickValidation.majorityNeeded}/${kickValidation.eligibleVoterIds.length} เสียง)`
+                        : kickValidation.error
+                    }
+                    onClick={() => {
+                      setPickingKickTarget(false);
+                      playTactileSound("stamp", soundEnabled);
+                      onAction("start_kick_vote", { targetId: p.id });
+                    }}
+                    className="gp-guesser-btn font-ui"
+                  >
+                    <span>{isBot ? "🤖" : "👢"}</span>
+                    <span>{p.name}</span>
+                    <span
+                      className={`gp-kick-target-meta font-mono-sp ${
+                        isBot ? "is-bot" : isTargetMaster ? "is-role" : "is-online"
+                      }`}
                     >
-                      <span>{isBot ? "🤖" : "👢"}</span>
-                      <span>{p.name}</span>
-                      <span
-                        className={`gp-kick-target-meta font-mono-sp ${
-                          isBot ? "is-bot" : isTargetMaster || isTargetHost ? "is-role" : "is-online"
-                        }`}
-                      >
-                        {isBot
-                          ? "BOT"
-                          : isTargetMaster
-                          ? "MASTER"
-                          : isTargetHost
-                          ? "HOST"
-                          : "ผู้เล่น"}
-                      </span>
-                    </button>
-                  );
-                })}
+                      {isBot ? "BOT" : isTargetMaster ? "MASTER" : "ผู้เล่น"}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
           </div>
         </div>

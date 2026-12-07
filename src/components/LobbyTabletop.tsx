@@ -6,6 +6,7 @@ import { WORD_BANK } from "@/data/words";
 import {
   getEligibleKickVoterIds,
   getKickMajorityCount,
+  validateKickTarget,
 } from "@/lib/roomRules";
 import { playTactileSound } from "@/lib/sound";
 import type { DeckId, MasterMode, PublicRoomState } from "@/lib/types";
@@ -778,23 +779,47 @@ export function LobbyTabletop({
                             >
                               ✕ ลบ
                             </button>
-                          ) : !isYou ? (
-                            <button
-                              type="button"
-                              disabled={busyAction || Boolean(activeKickVote)}
-                              onClick={() => {
-                                playTactileSound("stamp", soundEnabled);
-                                onAction("start_kick_vote", { targetId: player.id });
-                              }}
-                              className="placard-icon-btn"
-                              title={`เสนอโหวตเตะ ${player.name}`}
-                            >
-                              👢 เตะ
-                            </button>
+                          ) : !isYou && !isSlotHost ? (
+                            (() => {
+                              const kickValidation = validateKickTarget(
+                                room.players,
+                                currentPlayerId,
+                                player.id,
+                                room.hostId
+                              );
+                              return (
+                                <button
+                                  type="button"
+                                  disabled={
+                                    busyAction ||
+                                    Boolean(activeKickVote) ||
+                                    !kickValidation.ok
+                                  }
+                                  onClick={() => {
+                                    playTactileSound("stamp", soundEnabled);
+                                    onAction("start_kick_vote", {
+                                      targetId: player.id,
+                                    });
+                                  }}
+                                  className="placard-icon-btn"
+                                  title={
+                                    kickValidation.ok
+                                      ? `เสนอโหวตเตะ ${player.name} (ต้องการ ${kickValidation.majorityNeeded}/${kickValidation.eligibleVoterIds.length} เสียง)`
+                                      : kickValidation.error
+                                  }
+                                >
+                                  👢 เตะ
+                                </button>
+                              );
+                            })()
                           ) : (
                             <div
                               className="placard-card-mini"
-                              title="ไพ่บทบาทคว่ำหน้า"
+                              title={
+                                isSlotHost
+                                  ? "เจ้าโต๊ะ (ไม่สามารถเตะได้)"
+                                  : "ไพ่บทบาทคว่ำหน้า"
+                              }
                             >
                               <svg
                                 width="14"

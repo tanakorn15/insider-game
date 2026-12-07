@@ -18,6 +18,7 @@ import {
   KICK_VOTE_DURATION_MS,
   getEligibleKickVoterIds,
   getKickMajorityCount,
+  validateKickTarget,
 } from "@/lib/roomRules";
 import type {
   AnswerType,
@@ -602,21 +603,6 @@ export async function POST(req: Request) {
         }
 
         case "start_kick_vote": {
-          const sender = room.players.find((p) => p.id === playerId);
-          if (!sender || sender.isBot) {
-            return { status: 403, payload: { error: "ไม่สามารถโหวตเตะได้" } };
-          }
-          const targetId = String(body?.targetId ?? "");
-          if (!targetId || targetId === playerId) {
-            return {
-              status: 400,
-              payload: { error: "ไม่สามารถเสนอโหวตเตะตัวเองได้" },
-            };
-          }
-          const target = room.players.find((p) => p.id === targetId);
-          if (!target) {
-            return { status: 404, payload: { error: "ไม่พบผู้เล่นในห้อง" } };
-          }
           if (room.kickVote && now < room.kickVote.expiresAt) {
             return {
               status: 409,
@@ -626,11 +612,22 @@ export async function POST(req: Request) {
             };
           }
 
-          const eligibleVoterIds = getEligibleKickVoterIds(
+          const targetId = String(body?.targetId ?? "");
+          const validation = validateKickTarget(
             room.players,
-            targetId
+            playerId,
+            targetId,
+            room.hostId
           );
-          const majorityNeeded = getKickMajorityCount(eligibleVoterIds.length);
+          if (!validation.ok) {
+            return {
+              status: validation.status,
+              payload: { error: validation.error },
+            };
+          }
+
+          const sender = room.players.find((p) => p.id === playerId)!;
+          const { target, eligibleVoterIds, majorityNeeded } = validation;
           const yesIds = [playerId];
 
           if (yesIds.length >= majorityNeeded) {
@@ -668,6 +665,12 @@ export async function POST(req: Request) {
             return {
               status: 409,
               payload: { error: "ไม่มีการโหวตเตะที่กำลังเปิดอยู่" },
+            };
+          }
+          if (kv.targetId === room.hostId) {
+            return {
+              status: 403,
+              payload: { error: "ไม่สามารถโหวตเตะ Host (เจ้าของห้อง) ได้" },
             };
           }
           const sender = room.players.find((p) => p.id === playerId);
