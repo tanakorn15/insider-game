@@ -1122,7 +1122,7 @@ export function GameplayTabletop({
         {/* ================================================================
              LAYER 3: FOCUS STAGE (SWAPS BY PHASE)
              ================================================================ */}
-        <section className="relative w-full flex-1 flex items-center justify-center rounded-2xl border-[1.5px] border-dashed border-brass/35 bg-black/25 shadow-[inset_0_0_0_4px_rgba(14,4,7,0.42)] px-3 py-3 desk:px-6 desk:py-5 min-h-0 overflow-y-auto">
+        <section className="relative w-full flex-1 flex items-start justify-center rounded-2xl border-[1.5px] border-dashed border-brass/35 bg-black/25 shadow-[inset_0_0_0_4px_rgba(14,4,7,0.42)] px-3 py-2.5 desk:px-6 desk:py-5 min-h-0 overflow-y-auto">
           <span className="pointer-events-none absolute top-2 left-2 w-3.5 h-3.5 border-t-2 border-l-2 border-brass/60 rounded-tl" />
           <span className="pointer-events-none absolute top-2 right-2 w-3.5 h-3.5 border-t-2 border-r-2 border-brass/60 rounded-tr" />
           <span className="pointer-events-none absolute bottom-2 left-2 w-3.5 h-3.5 border-b-2 border-l-2 border-brass/60 rounded-bl" />
@@ -1155,7 +1155,7 @@ export function GameplayTabletop({
 
           {/* -------------------- VIEW 0: ROLE REVEAL -------------------- */}
           {isRoleReveal && (
-            <div className="w-full flex flex-col desk:flex-row items-center justify-center gap-4 desk:gap-10">
+            <div className="my-auto w-full flex flex-col desk:flex-row items-center justify-center gap-3 desk:gap-8">
               <div
                 role="button"
                 tabIndex={0}
@@ -1181,45 +1181,47 @@ export function GameplayTabletop({
                 }}
                 onAnimationEnd={() => setRoleCardShaking(false)}
                 aria-label="ไพ่บทบาทของคุณ กดค้างเพื่อแง้มดู"
-                className={`card-scene w-[196px] h-[272px] desk:w-[220px] desk:h-[308px] cursor-pointer shrink-0 ${
+                className={`card-scene w-[164px] h-[228px] sm:w-[180px] sm:h-[250px] desk:w-[208px] desk:h-[290px] cursor-pointer shrink-0 ${
                   holdingPeek ? "is-flipped" : ""
                 } ${roleCardShaking ? "animate-lock-shake" : ""}`}
               >
                 <div className="card-inner">
-                  <div className="card-face rounded-2xl overflow-hidden shadow-2xl bg-gradient-to-br from-[#C82333] via-[#861420] to-[#4F0A12] border-[5px] border-ivory flex flex-col items-center justify-center p-4 text-center">
-                    <div className="px-3 py-1 border-2 border-ivory/90 rounded bg-[#74111B]/90 -rotate-3 mb-2.5 font-mono text-xs font-bold tracking-widest">
+                  <div className="card-face rounded-2xl overflow-hidden shadow-2xl bg-gradient-to-br from-[#C82333] via-[#861420] to-[#4F0A12] border-[5px] border-ivory flex flex-col items-center justify-center p-3.5 text-center">
+                    <div className="px-2.5 py-1 border-2 border-ivory/90 rounded bg-[#74111B]/90 -rotate-3 mb-2 font-mono text-[11px] font-bold tracking-widest">
                       YOUR ROLE
                     </div>
-                    <p className="font-heading text-sm font-bold leading-snug">
+                    <p className="font-heading text-xs sm:text-sm font-bold leading-snug">
                       กดค้างเพื่อแง้มดู
                     </p>
-                    <span className="text-[11px] text-ivory/80 mt-0.5">
+                    <span className="text-[10.5px] text-ivory/80 mt-0.5">
                       (ปล่อยมือเพื่อคว่ำทันที)
                     </span>
                   </div>
 
                   <div
-                    className={`card-face card-face-front rounded-2xl overflow-hidden shadow-2xl border-4 flex flex-col items-center justify-between p-3.5 text-center ${revealMeta.frontCls}`}
+                    className={`card-face card-face-front rounded-2xl overflow-hidden shadow-2xl border-4 flex flex-col items-center justify-between p-3 desk:p-3.5 text-center ${revealMeta.frontCls}`}
                   >
                     <div className="w-full flex justify-between font-mono text-[9.5px] font-bold border-b border-current/20 pb-1">
                       <span>ROLE CARD</span>
                       <span>#{caseStr}</span>
                     </div>
-                    <div className="text-4xl my-auto">{revealMeta.icon}</div>
-                    <div className="w-full">
-                      <div className="font-display text-lg font-bold tracking-[0.14em]">
+                    <div className="text-3xl desk:text-4xl my-auto">
+                      {revealMeta.icon}
+                    </div>
+                    <div className="w-full min-w-0">
+                      <div className="font-display text-base desk:text-lg font-bold tracking-[0.12em]">
                         {revealMeta.en}
                       </div>
-                      <div className="font-heading text-xs font-semibold opacity-85">
+                      <div className="font-heading text-[11px] desk:text-xs font-semibold opacity-85">
                         {revealMeta.th}
                       </div>
                       <div
-                        className={`mt-2 w-full rounded-lg px-2.5 py-1.5 border ${revealMeta.slipCls}`}
+                        className={`mt-1.5 desk:mt-2 w-full rounded-lg px-2 py-1 desk:px-2.5 desk:py-1.5 border ${revealMeta.slipCls}`}
                       >
-                        <span className="block font-heading text-[9.5px] opacity-80">
+                        <span className="block font-heading text-[9px] opacity-80">
                           {revealMeta.wLbl}
                         </span>
-                        <strong className="font-heading text-base">
+                        <strong className="block font-heading text-sm desk:text-base leading-snug break-words">
                           {revealMeta.wVal}
                         </strong>
                       </div>
@@ -1228,36 +1230,35 @@ export function GameplayTabletop({
                 </div>
               </div>
 
-              <div className="flex flex-col items-center desk:items-start text-center desk:text-left max-w-sm w-full gap-2">
-                <div className="px-3 py-1 rounded-full bg-black/45 border border-brass/35 font-mono text-[10.5px] text-brass-light tracking-wider">
+              <div className="flex flex-col items-center desk:items-start text-center desk:text-left max-w-xs desk:max-w-sm w-full gap-1.5 desk:gap-2.5 desk:rounded-2xl desk:bg-black/35 desk:border desk:border-brass/25 desk:p-5">
+                <div className="px-2.5 py-0.5 desk:px-3 desk:py-1 rounded-full bg-black/45 border border-brass/35 font-mono text-[10px] desk:text-[10.5px] text-brass-light tracking-wider">
                   {hasPeekedRole
                     ? "✓ แง้มดูแล้ว • พร้อมกดยืนยัน"
                     : "HOLD TO PEEK • กดค้างที่ไพ่"}
                 </div>
-                <h2 className="font-heading text-lg desk:text-2xl font-bold text-ivory leading-snug">
+                <h2 className="font-heading text-base sm:text-lg desk:text-2xl font-bold text-ivory leading-snug">
                   เปิดดูไพ่บทบาทของคุณ
                 </h2>
-                <p className="text-xs desk:text-sm text-ivory/80 leading-relaxed">
-                  กดค้างที่ไพ่เพื่อแง้มดูบทบาทและคำลับ
-                  เมื่อปล่อยมือไพ่จะคว่ำทันทีเพื่อป้องกันเพื่อนแอบมอง
+                <p className="text-[11.5px] desk:text-sm text-ivory/75 leading-relaxed">
+                  กดค้างที่ไพ่เพื่อแง้มดูบทบาทและคำลับ ปล่อยมือเพื่อคว่ำทันที
                 </p>
 
-                <div className="w-full rounded-xl bg-black/45 border border-brass/30 px-3.5 py-2 flex flex-col gap-2">
+                <div className="w-full rounded-xl bg-black/45 border border-brass/30 px-3 py-2 desk:px-3.5 desk:py-2.5 flex flex-col gap-1.5 desk:gap-2 mt-0.5">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="font-heading text-xs">
+                    <span className="font-heading text-[11.5px] desk:text-xs">
                       ผู้เล่นที่พร้อมแล้ว
                     </span>
                     <strong className="font-mono text-xs text-brass-light">
                       {roleReadyIds.length} / {room.players.length} คน
                     </strong>
                   </div>
-                  <div className="flex items-center justify-center flex-wrap gap-1.5">
+                  <div className="flex items-center justify-center desk:justify-start flex-wrap gap-1.5">
                     {room.players.map((p, i) => {
                       const ok = i < roleReadyIds.length;
                       return (
                         <div
                           key={p.id}
-                          className={`w-7 h-7 rounded-full flex items-center justify-center font-mono text-[11px] font-bold ${
+                          className={`w-6 h-6 desk:w-7 desk:h-7 rounded-full flex items-center justify-center font-mono text-[10px] desk:text-[11px] font-bold ${
                             ok
                               ? "bg-emeraldInk text-ivory border-2 border-ivory"
                               : "bg-black/50 text-ivory/40 border border-dashed border-brass/40"
@@ -1275,7 +1276,7 @@ export function GameplayTabletop({
 
           {/* -------------------- VIEW 1: PHASE I & PHASE II -------------------- */}
           {(isPhase1 || isPhase2) && (
-            <div className="w-full h-full flex flex-col justify-between desk:justify-center gap-2.5">
+            <div className="my-auto w-full h-full flex flex-col justify-between desk:justify-center gap-2.5">
               {/* Mobile Compact Timer Bar (< 900px) */}
               <div
                 data-coach-target="timer-mobile"
@@ -1667,7 +1668,7 @@ export function GameplayTabletop({
 
           {/* -------------------- VIEW 2: VOTE 1 -------------------- */}
           {isVoteA && (
-            <div className="w-full flex flex-col desk:flex-row items-center justify-center gap-5 desk:gap-8">
+            <div className="my-auto w-full flex flex-col desk:flex-row items-center justify-center gap-5 desk:gap-8">
               <div className="relative w-full max-w-[270px] p-4 flex flex-col items-center text-center bg-gradient-to-b from-[#FAF6EE] to-[#EAE1D1] text-ink border-[3px] border-brass border-b-[6px] border-b-[#B5A891] rounded-2xl shadow-2xl -rotate-1">
                 <span className="px-2.5 py-0.5 rounded-full bg-crimson text-ivory font-mono text-[10px] font-bold tracking-wider -mt-7 mb-2 border-2 border-ivory">
                   SUSPECT #1 • ผู้ทายถูก
@@ -1722,7 +1723,7 @@ export function GameplayTabletop({
 
           {/* -------------------- VIEW 3: VOTE 2 -------------------- */}
           {isVoteB && (
-            <div className="w-full flex flex-col items-center gap-3">
+            <div className="my-auto w-full flex flex-col items-center gap-3">
               <div className="flex flex-wrap justify-center gap-1.5">
                 <span className="font-heading px-2.5 py-0.5 rounded-full bg-emeraldInk/25 border border-emeraldInk/70 text-emerald-200 text-[11px]">
                   ✓ {guesser?.name ?? ""} รอดจากโหวต 1
@@ -1819,7 +1820,7 @@ export function GameplayTabletop({
 
           {/* -------------------- VIEW 4: VERDICT / TIMEOUT -------------------- */}
           {isVerdict && room.verdict && (
-            <div className="w-full flex flex-col desk:flex-row items-center justify-center gap-5 desk:gap-8">
+            <div className="my-auto w-full flex flex-col desk:flex-row items-center justify-center gap-5 desk:gap-8">
               <div className="flex flex-col items-center gap-1.5 shrink-0">
                 <div
                   role="button"
@@ -1947,7 +1948,7 @@ export function GameplayTabletop({
         >
           {/* ROLE REVEAL TRAY */}
           {isRoleReveal && (
-            <div className="flex flex-col desk:flex-row items-center justify-between gap-2.5 desk:gap-4">
+            <div className="grid grid-cols-2 desk:flex desk:flex-row items-center justify-between gap-2 desk:gap-4">
               <button
                 type="button"
                 data-hold-peek="role"
@@ -1958,11 +1959,12 @@ export function GameplayTabletop({
                 onPointerUp={() => endHoldPeek("role")}
                 onPointerCancel={() => endHoldPeek("role")}
                 onLostPointerCapture={() => endHoldPeek("role")}
-                className="w-full desk:flex-1 min-h-[50px] rounded-xl bg-gradient-to-b from-[#FAF6EE] to-[#EAE1D1] text-ink border border-ink/15 border-b-[5px] border-b-[#B88324] px-4 py-2 flex items-center justify-center gap-2.5 shadow-lg active:translate-y-0.5"
+                className="w-full desk:flex-1 min-h-[50px] rounded-xl bg-gradient-to-b from-[#FAF6EE] to-[#EAE1D1] text-ink border border-ink/15 border-b-[5px] border-b-[#B88324] px-2.5 desk:px-4 py-2 flex items-center justify-center gap-1.5 desk:gap-2.5 shadow-lg active:translate-y-0.5"
               >
-                <span className="text-xl">👁️</span>
-                <span className="font-heading text-sm font-bold">
-                  กดค้างเพื่อแง้มดูบทบาท
+                <span className="text-lg desk:text-xl">👁️</span>
+                <span className="font-heading text-xs sm:text-sm font-bold">
+                  <span className="desk:hidden">กดค้างแง้มดู</span>
+                  <span className="hidden desk:inline">กดค้างเพื่อแง้มดูบทบาท</span>
                 </span>
               </button>
               <div className="hidden desk:block w-px h-14 bg-brass/30 shrink-0" />
@@ -1971,14 +1973,14 @@ export function GameplayTabletop({
                 data-coach-target="role-ready"
                 disabled={busyAction || isSelfRoleReady}
                 onClick={handleConfirmRoleReady}
-                className={`w-full desk:w-[82px] min-h-[52px] desk:h-[82px] rounded-xl desk:rounded-full border-2 desk:border-[3px] border-brass text-ivory font-heading flex desk:flex-col items-center justify-center gap-2 desk:gap-0.5 shrink-0 transition active:translate-y-0.5 ${
+                className={`w-full desk:w-[82px] min-h-[50px] desk:h-[82px] rounded-xl desk:rounded-full border-2 desk:border-[3px] border-brass text-ivory font-heading flex desk:flex-col items-center justify-center gap-1.5 desk:gap-0.5 shrink-0 transition active:translate-y-0.5 px-2 ${
                   isSelfRoleReady
                     ? "bg-gradient-to-br from-[#2D9A74] to-[#104231] shadow-[0_4px_0_#0B2D21]"
                     : "bg-gradient-to-br from-[#E63946] via-[#B81D2B] to-[#7C0F19] shadow-[0_4px_0_#5E0A12]"
                 } ${!hasPeekedRole && !isSelfRoleReady ? "opacity-45 grayscale" : ""}`}
               >
-                <span className="text-base">{isSelfRoleReady ? "⏳" : "✓"}</span>
-                <span className="text-sm desk:text-[11px] font-bold">
+                <span className="text-sm desk:text-base">{isSelfRoleReady ? "⏳" : "✓"}</span>
+                <span className="text-xs sm:text-sm desk:text-[11px] font-bold">
                   {isSelfRoleReady
                     ? `รอเพื่อน (${roleReadyIds.length}/${room.players.length})`
                     : "พร้อมเริ่มเกม"}

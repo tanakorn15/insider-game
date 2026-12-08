@@ -87,6 +87,7 @@ export function LobbyTabletop({
 }: LobbyTabletopProps) {
   const [copiedToast, setCopiedToast] = useState(false);
   const [shareModalOpen, setShareModalOpen] = useState(false);
+  const [lobbyMenuOpen, setLobbyMenuOpen] = useState(false);
   const [rulesOpen, setRulesOpen] = useState(false);
   const [inviteUrl, setInviteUrl] = useState("");
   const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
@@ -275,9 +276,9 @@ export function LobbyTabletop({
   return (
     <div className="relative w-full min-h-[100dvh] desk:h-[100dvh] desk:overflow-hidden table-felt text-ivory font-body flex flex-col">
       <div className="w-full flex-1 max-w-7xl mx-auto px-3.5 desk:px-6 pt-safe flex flex-col gap-3.5 min-h-0">
-        {/* TOP HEADER */}
-        <header className="flex items-center justify-between gap-2 pb-2.5 border-b border-brass/25 shrink-0 flex-wrap">
-          <div className="flex items-center gap-2.5 flex-wrap min-w-0">
+        {/* TOP HEADER (CLEAN SINGLE-ROW TABLETOP BAR) */}
+        <header className="flex items-center justify-between gap-2 pb-2 border-b border-brass/25 shrink-0">
+          <div className="flex items-center gap-2 min-w-0">
             <button
               type="button"
               disabled={busyAction}
@@ -285,98 +286,88 @@ export function LobbyTabletop({
                 playTactileSound("rustle", soundEnabled);
                 onLeaveLobby();
               }}
-              className="min-h-[40px] desk:min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-black/45 border border-brass/35 text-xs font-heading font-bold text-ivory hover:border-brass hover:text-brass-light transition disabled:opacity-50"
+              className="min-h-[40px] desk:min-h-[36px] inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1 rounded-xl bg-black/45 border border-brass/35 text-xs font-heading font-bold text-ivory hover:border-brass hover:text-brass-light transition disabled:opacity-50 shrink-0"
               title="ออกจากโต๊ะและกลับไปหน้าหลัก"
+              aria-label="กลับหน้าหลัก"
             >
               <span>←</span>
-              <span>หน้าหลัก</span>
+              <span className="hidden sm:inline">หน้าหลัก</span>
             </button>
 
-            <div className="min-w-0">
-              <h1 className="font-heading text-lg desk:text-xl font-bold text-ivory flex items-center gap-1.5">
+            <div className="flex items-center gap-2 min-w-0">
+              <h1 className="font-heading text-base sm:text-lg desk:text-xl font-bold text-ivory flex items-center gap-1.5 truncate">
                 <span className="tracking-wide">INSIDER</span>
-                <span className="font-mono text-brass/80 text-sm">//</span>
-                <span className="text-brass-light">โต๊ะเตรียมเกม</span>
+                <span className="hidden sm:inline font-mono text-brass/80 text-sm">
+                  //
+                </span>
+                <span className="hidden sm:inline text-brass-light">
+                  โต๊ะเตรียมเกม
+                </span>
               </h1>
-              <p className="text-xs text-ivory/65 hidden sm:block">
-                บอร์ดเกมทายคำจับผิด • 4–8 คน • Case #
-                {String(room.caseNumber).padStart(3, "0")}
-              </p>
+              <span className="hidden md:inline-block px-2 py-0.5 rounded-md bg-black/40 border border-brass/25 font-mono text-[10.5px] text-brass/90 shrink-0">
+                Case #{String(room.caseNumber).padStart(3, "0")}
+              </span>
             </div>
           </div>
 
-          <div className="flex items-center gap-1.5 desk:gap-2 flex-wrap">
-            <button
-              type="button"
-              onClick={() => {
-                playTactileSound("card", soundEnabled);
-                onToggleTraining();
-              }}
-              className={`min-h-[40px] desk:min-h-[34px] inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-black/45 border text-xs font-heading font-semibold transition ${
-                trainingEnabled
-                  ? "border-brass text-brass-light bg-brass/15"
-                  : "border-brass/30 text-ivory/60"
-              }`}
-              title="เปิด/ปิดระบบฝึกสอนผู้เล่นใหม่"
-            >
-              🎓 ฝึกสอน: {trainingEnabled ? "ON" : "OFF"}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                playTactileSound("rustle", !soundEnabled);
-                onToggleSound();
-              }}
-              className={`min-h-[40px] desk:min-h-[34px] inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-black/45 border border-brass/35 text-xs font-heading font-semibold transition ${
-                soundEnabled ? "text-brass-light" : "text-ivory/55"
-              }`}
-              title="เปิด/ปิดเสียงเอฟเฟกต์"
-            >
-              {soundEnabled ? "🔊 ON" : "🔇 OFF"}
-            </button>
-
+          <div className="flex items-center gap-1.5 desk:gap-2 shrink-0">
             <button
               type="button"
               onClick={() => {
                 playTactileSound("card", soundEnabled);
                 setRulesOpen(true);
               }}
-              className="min-h-[40px] desk:min-h-[34px] inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-black/45 border border-brass/35 text-xs font-heading font-semibold text-ivory hover:border-brass transition"
+              className="hidden desk:inline-flex min-h-[36px] items-center gap-1 px-3 py-1 rounded-xl bg-black/45 border border-brass/35 text-xs font-heading font-semibold text-ivory hover:border-brass transition"
             >
               📖 กติกา
             </button>
+
+            {/* Unified Room Ticket + QR Share Capsule */}
+            <div className="relative flex items-stretch bg-gradient-to-b from-[#F7F3EB] to-[#EAE1D0] text-ink border border-brass/65 border-b-[3px] border-b-[#C8BBA2] rounded-xl shadow-md overflow-hidden">
+              <button
+                type="button"
+                onClick={() => copyInviteLink(false)}
+                className="min-h-[38px] desk:min-h-[34px] px-2.5 py-1 flex items-center gap-1.5 text-xs font-semibold hover:bg-black/5 active:translate-y-0.5 transition"
+                title="คลิกเพื่อคัดลอกลิงก์เชิญเข้าห้อง"
+              >
+                <span className="hidden sm:inline text-ink/70">ห้อง</span>
+                <span className="font-mono text-sm font-bold tracking-widest text-crimson">
+                  {room.code}
+                </span>
+              </button>
+              <span className="w-px bg-ink/15 my-1.5" aria-hidden="true" />
+              <button
+                type="button"
+                onClick={() => {
+                  playTactileSound("card", soundEnabled);
+                  setShareModalOpen(true);
+                }}
+                className="min-h-[38px] desk:min-h-[34px] px-2.5 py-1 flex items-center justify-center font-mono text-[11px] font-bold text-[#7A5311] hover:bg-brass/20 transition"
+                title="แชร์ลิงก์ห้องและ QR Code"
+                aria-label="แชร์ลิงก์ห้องและ QR Code"
+              >
+                QR
+              </button>
+            </div>
+            {copiedToast && (
+              <span className="fixed top-14 right-4 px-2.5 py-1 rounded border border-crimson bg-[#1C080C] text-crimson font-mono text-[10px] font-bold whitespace-nowrap z-40 shadow-lg">
+                ✓ คัดลอกลิงก์ห้อง {room.code} แล้ว!
+              </span>
+            )}
 
             <button
               type="button"
               onClick={() => {
                 playTactileSound("card", soundEnabled);
-                setShareModalOpen(true);
+                setLobbyMenuOpen(true);
               }}
-              className="min-h-[40px] desk:min-h-[34px] inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-brass/15 border border-brass/55 text-xs font-heading font-bold text-brass-light hover:bg-brass/25 transition"
-              title="แชร์ลิงก์ห้องและ QR Code"
+              aria-label="ตั้งค่าและเมนู"
+              title="ตั้งค่าเสียง / โหมดฝึกสอน / กติกา"
+              className="min-w-[40px] min-h-[40px] desk:min-w-[36px] desk:min-h-[36px] px-2.5 rounded-xl bg-black/45 border border-brass/35 text-xs font-heading font-bold text-ivory hover:border-brass flex items-center justify-center gap-1 transition"
             >
-              <span>QR</span>
+              <span>⚙</span>
+              <span className="hidden desk:inline">ตั้งค่า</span>
             </button>
-
-            <div className="relative">
-              <button
-                type="button"
-                onClick={() => copyInviteLink(false)}
-                className="min-h-[40px] desk:min-h-[34px] bg-gradient-to-b from-[#F7F3EB] to-[#EAE1D0] text-ink border border-brass/65 border-b-[3px] border-b-[#C8BBA2] rounded-lg px-2.5 py-1 flex items-center gap-1.5 text-xs font-semibold shadow-md active:translate-y-0.5"
-                title="คลิกเพื่อคัดลอกลิงก์เชิญเข้าห้อง"
-              >
-                <span className="hidden sm:inline text-ink/70">ห้อง:</span>
-                <span className="font-mono text-sm font-bold tracking-widest text-crimson">
-                  {room.code}
-                </span>
-              </button>
-              {copiedToast && (
-                <span className="absolute -bottom-8 right-0 px-2.5 py-1 rounded border border-crimson bg-[#1C080C] text-crimson font-mono text-[10px] font-bold whitespace-nowrap z-30 shadow-lg">
-                  ✓ คัดลอกลิงก์ห้อง {room.code} แล้ว!
-                </span>
-              )}
-            </div>
           </div>
         </header>
 
@@ -456,45 +447,43 @@ export function LobbyTabletop({
         <div className="flex-1 desk:min-h-0 grid grid-cols-1 desk:grid-cols-12 gap-4 items-stretch pb-28 desk:pb-5">
           {/* LEFT: PLAYERS TABLE */}
           <section className="desk:col-span-7 flex flex-col justify-between gap-3 rounded-2xl p-3.5 desk:p-4 border border-brass/35 bg-black/35 shadow-2xl desk:min-h-0">
-            <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-brass/20 shrink-0">
-              <div className="flex items-center gap-2 font-heading text-sm font-bold">
-                <span className="w-2 h-2 rounded-full bg-brass" />
-                <span>
-                  ผู้เล่นในโต๊ะ:{" "}
-                  <span className="font-mono text-brass-light">
-                    {playerCount} / 8 คน
+            <div className="flex items-center justify-between gap-2 pb-2 border-b border-brass/20 shrink-0">
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 font-heading text-sm font-bold">
+                  <span className="w-2 h-2 rounded-full bg-brass shrink-0" />
+                  <span>
+                    ผู้เล่นในโต๊ะ{" "}
+                    <span className="font-mono text-brass-light">
+                      {playerCount}/8
+                    </span>
                   </span>
-                </span>
-              </div>
-
-              <div className="flex items-center gap-1.5 flex-wrap">
-                {isHost && playerCount < 8 && (
-                  <button
-                    type="button"
-                    disabled={busyAction}
-                    onClick={() => {
-                      playTactileSound("card", soundEnabled);
-                      vibrate(10);
-                      onAction("add_bot");
-                    }}
-                    className="min-h-[38px] px-3 py-1 rounded-full border border-brass/50 bg-brass/15 hover:bg-brass/30 text-brass-light font-heading text-xs font-bold transition disabled:opacity-45"
-                    title="เพิ่มบอทอัตโนมัติในที่นั่งว่าง"
-                  >
-                    + เพิ่มบอท
-                  </button>
-                )}
-                <span
-                  className={`px-2.5 py-1 rounded-full font-mono text-[10.5px] border ${
-                    isReady
-                      ? "bg-emerald-950/80 border-emerald-400/40 text-emerald-200"
-                      : "bg-crimson/20 border-crimson/55 text-brass-light"
+                </div>
+                <p
+                  className={`text-[11px] mt-0.5 pl-4 ${
+                    isReady ? "text-emerald-300/85" : "text-brass-light/85"
                   }`}
                 >
                   {isReady
                     ? `1 Master · 1 Insider · ${playerCount - 2} ชาวบ้าน`
-                    : `ต้องการอีก ${needed} คน`}
-                </span>
+                    : `ต้องการอีก ${needed} คนเพื่อเริ่มเกม`}
+                </p>
               </div>
+
+              {isHost && playerCount < 8 && (
+                <button
+                  type="button"
+                  disabled={busyAction}
+                  onClick={() => {
+                    playTactileSound("card", soundEnabled);
+                    vibrate(10);
+                    onAction("add_bot");
+                  }}
+                  className="min-h-[38px] px-3 py-1 rounded-full border border-brass/50 bg-brass/15 hover:bg-brass/30 text-brass-light font-heading text-xs font-bold transition disabled:opacity-45 shrink-0"
+                  title="เพิ่มบอทอัตโนมัติในที่นั่งว่าง"
+                >
+                  + เพิ่มบอท
+                </button>
+              )}
             </div>
 
             <div className="desk:flex-1 desk:min-h-0 desk:overflow-y-auto pr-0.5">
@@ -900,6 +889,88 @@ export function LobbyTabletop({
                 <span>แชร์ลิงก์ผ่านแอปอื่น</span>
               </button>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* LOBBY SETTINGS & MENU MODAL */}
+      {lobbyMenuOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="ตั้งค่าโต๊ะเกม"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setLobbyMenuOpen(false);
+          }}
+          className="fixed inset-0 z-[75] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
+        >
+          <div className="w-full max-w-xs rounded-2xl bg-ivory text-ink p-5 border-2 border-brass shadow-2xl flex flex-col gap-2.5">
+            <div className="flex items-center justify-between border-b border-ink/15 pb-2">
+              <div>
+                <span className="block font-mono text-[10px] font-bold text-[#966C20]">
+                  CASE #{String(room.caseNumber).padStart(3, "0")} • ROOM {room.code}
+                </span>
+                <h3 className="font-heading text-lg font-bold">⚙ ตั้งค่า &amp; เมนู</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setLobbyMenuOpen(false)}
+                aria-label="ปิดเมนู"
+                className="min-w-[44px] min-h-[44px] rounded-full bg-ink/10 hover:bg-ink/20 font-bold text-sm"
+              >
+                ✕
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                playTactileSound("rustle", !soundEnabled);
+                onToggleSound();
+              }}
+              className="w-full min-h-[48px] px-4 rounded-xl bg-white border border-ink/15 font-heading text-sm font-bold flex items-center justify-between"
+            >
+              <span>เสียงเอฟเฟกต์</span>
+              <span>{soundEnabled ? "🔊 ON" : "🔇 OFF"}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                playTactileSound("card", soundEnabled);
+                onToggleTraining();
+              }}
+              className="w-full min-h-[48px] px-4 rounded-xl bg-white border border-ink/15 font-heading text-sm font-bold flex items-center justify-between"
+            >
+              <span>โหมดฝึกสอน</span>
+              <span>{trainingEnabled ? "🎓 ON" : "OFF"}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setLobbyMenuOpen(false);
+                playTactileSound("card", soundEnabled);
+                setRulesOpen(true);
+              }}
+              className="w-full min-h-[48px] px-4 rounded-xl bg-white border border-ink/15 font-heading text-sm font-bold flex items-center justify-between"
+            >
+              <span>📖 กติกาการเล่น</span>
+              <span>→</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setLobbyMenuOpen(false);
+                playTactileSound("card", soundEnabled);
+                setShareModalOpen(true);
+              }}
+              className="w-full min-h-[48px] px-4 rounded-xl bg-white border border-ink/15 font-heading text-sm font-bold flex items-center justify-between"
+            >
+              <span>📤 แชร์ลิงก์ &amp; QR Code</span>
+              <span>→</span>
+            </button>
           </div>
         </div>
       )}
