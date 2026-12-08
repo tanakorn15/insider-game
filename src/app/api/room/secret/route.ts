@@ -37,6 +37,7 @@ export async function POST(req: Request) {
         role: "commoner" as Role,
         word: null,
         category: null,
+        serverNow: Date.now(),
       });
     }
 
@@ -57,6 +58,7 @@ export async function POST(req: Request) {
       role,
       word: canSeeWord ? secret.word : null,
       category: canSeeWord ? secret.category : null,
+      serverNow: Date.now(),
     });
   } catch (err) {
     const message = err instanceof Error ? err.message : "Failed to fetch secret";

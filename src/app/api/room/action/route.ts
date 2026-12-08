@@ -1250,7 +1250,10 @@ export async function POST(req: Request) {
       }
     });
 
-    return NextResponse.json(result.payload, { status: result.status });
+    return NextResponse.json(
+      { ...result.payload, serverNow: Date.now() },
+      { status: result.status }
+    );
   } catch (err) {
     const message = err instanceof Error ? err.message : "Action failed";
     return NextResponse.json({ error: message }, { status: 500 });

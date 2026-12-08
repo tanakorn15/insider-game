@@ -44,7 +44,7 @@ interface GameplayTabletopProps {
 const RING_CIRC = 2 * Math.PI * 65;
 
 function formatMMSS(sec: number): string {
-  const s = Math.max(0, Math.floor(sec));
+  const s = Math.max(0, Math.ceil(sec));
   const m = String(Math.floor(s / 60)).padStart(2, "0");
   const rem = String(s % 60).padStart(2, "0");
   return `${m}:${rem}`;

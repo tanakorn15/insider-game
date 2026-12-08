@@ -33,6 +33,7 @@ export default function RoomPage() {
   const [secret, setSecret] = useState<SecretRevealResponse | null>(null);
 
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const [serverOffsetMs, setServerOffsetMs] = useState(0);
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [trainingEnabled, setTrainingEnabled] = useState(true);
   const [pickingGuesser, setPickingGuesser] = useState(false);
@@ -48,10 +49,30 @@ export default function RoomPage() {
   const prevSigCountRef = useRef(0);
   const prevStatusRef = useRef<string | null>(null);
   const prevPingAtRef = useRef(0);
-  const timeoutTriggeredRef = useRef(false);
-  const voteTriggeredRef = useRef(false);
+  const serverOffsetRef = useRef(0);
+  const bestClockRttRef = useRef(Infinity);
+  const lastTimeoutAttemptRef = useRef(0);
+  const lastVoteAttemptRef = useRef(0);
+  const timeoutInFlightRef = useRef(false);
+  const voteInFlightRef = useRef(false);
   const wasJoinedRef = useRef(false);
   const lastKickExpireAttemptRef = useRef(0);
+
+  const syncClockSample = useCallback(
+    (t0: number, t1: number, serverNow: unknown) => {
+      if (typeof serverNow !== "number" || !Number.isFinite(serverNow)) return;
+      const rtt = Math.max(0, t1 - t0);
+      if (rtt > 5000) return;
+      const midpoint = t0 + rtt / 2;
+      const nextOffset = serverNow - midpoint;
+      if (rtt <= bestClockRttRef.current + 150) {
+        bestClockRttRef.current = Math.min(bestClockRttRef.current, rtt);
+        serverOffsetRef.current = nextOffset;
+        setServerOffsetMs(nextOffset);
+      }
+    },
+    []
+  );
 
   // Load saved session, nickname & sound preference
   useEffect(() => {
@@ -134,6 +155,15 @@ export default function RoomPage() {
     return () => clearInterval(id);
   }, []);
 
+  // Snap local clock immediately on phase transitions & recalibrate RTT baseline per round
+  useEffect(() => {
+    setNowMs(Date.now());
+  }, [room?.status, room?.phaseStartedAt]);
+
+  useEffect(() => {
+    bestClockRttRef.current = Infinity;
+  }, [room?.caseNumber]);
+
   // Fetch player's private role & word when round starts, skips, or reveals in Vote 1+
   const secretFetchKey = room
     ? `${room.status}:${room.caseNumber}:${room.skipUsed}:${session?.playerId ?? ""}`
@@ -146,6 +176,7 @@ export default function RoomPage() {
     }
 
     let cancelled = false;
+    const t0 = Date.now();
     fetch("/api/room/secret", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -157,7 +188,9 @@ export default function RoomPage() {
     })
       .then((res) => res.json())
       .then((data) => {
-        if (!cancelled && data?.role) {
+        if (cancelled) return;
+        syncClockSample(t0, Date.now(), data?.serverNow);
+        if (data?.role) {
           setSecret(data as SecretRevealResponse);
         }
       })
@@ -166,7 +199,7 @@ export default function RoomPage() {
     return () => {
       cancelled = true;
     };
-  }, [secretFetchKey, roomCode, room, session]);
+  }, [secretFetchKey, roomCode, room, session, syncClockSample]);
 
   // Reset local round memo & sound cues on room state changes
   useEffect(() => {
@@ -186,22 +219,26 @@ export default function RoomPage() {
     ) {
       setPrivateMemos({});
       setPickingGuesser(false);
-      timeoutTriggeredRef.current = false;
-      voteTriggeredRef.current = false;
+      lastTimeoutAttemptRef.current = 0;
+      lastVoteAttemptRef.current = 0;
     }
     prevStatusRef.current = room.status;
 
-    if (room.pingExpiresAt > prevPingAtRef.current && room.pingExpiresAt > Date.now()) {
+    if (
+      room.pingExpiresAt > prevPingAtRef.current &&
+      room.pingExpiresAt > Date.now() + serverOffsetRef.current
+    ) {
       playTactileSound("ping", soundEnabled);
     }
     prevPingAtRef.current = room.pingExpiresAt;
   }, [room, soundEnabled]);
 
   const sendSilentAction = useCallback(
-    async (action: string, extra: Record<string, unknown> = {}) => {
-      if (!session) return;
+    async (action: string, extra: Record<string, unknown> = {}): Promise<boolean> => {
+      if (!session) return false;
+      const t0 = Date.now();
       try {
-        await fetch("/api/room/action", {
+        const res = await fetch("/api/room/action", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -212,11 +249,15 @@ export default function RoomPage() {
             ...extra,
           }),
         });
+        const data = await res.json().catch(() => null);
+        syncClockSample(t0, Date.now(), data?.serverNow);
+        return res.ok;
       } catch {
         // Ignore silent background sync errors
+        return false;
       }
     },
-    [roomCode, session]
+    [roomCode, session, syncClockSample]
   );
 
   const sendAction = useCallback(
@@ -224,6 +265,7 @@ export default function RoomPage() {
       if (!session) return;
       setError(null);
       setBusyAction(true);
+      const t0 = Date.now();
       try {
         const res = await fetch("/api/room/action", {
           method: "POST",
@@ -237,6 +279,7 @@ export default function RoomPage() {
           }),
         });
         const data = await res.json();
+        syncClockSample(t0, Date.now(), data?.serverNow);
         if (!res.ok) throw new Error(data.error || "ดำเนินการไม่สำเร็จ");
       } catch (err) {
         setError(err instanceof Error ? err.message : "เกิดข้อผิดพลาด");
@@ -244,12 +287,14 @@ export default function RoomPage() {
         setBusyAction(false);
       }
     },
-    [roomCode, session]
+    [roomCode, session, syncClockSample]
   );
+
+  const syncedNowMs = nowMs + serverOffsetMs;
 
   const remainingSec = useMemo(() => {
     if (!room) return 0;
-    const elapsed = Math.max(0, (nowMs - room.phaseStartedAt) / 1000);
+    const elapsed = Math.max(0, (syncedNowMs - room.phaseStartedAt) / 1000);
     if (room.status === "phase1") {
       return Math.max(0, room.phase1DurationSec - elapsed);
     }
@@ -260,25 +305,37 @@ export default function RoomPage() {
       return Math.max(0, room.phase2DurationSec - elapsed);
     }
     return 0;
-  }, [room, nowMs]);
+  }, [room, syncedNowMs]);
 
-  // Auto-notify server when Phase 1 or Phase 2 timer hits 0
+  // Auto-notify server when Phase 1 or Phase 2 timer hits 0 (retry-safe with clock resync)
   useEffect(() => {
     if (!room || !session) return;
-    if (room.status === "phase1" && remainingSec <= 0 && !timeoutTriggeredRef.current) {
-      timeoutTriggeredRef.current = true;
-      void sendAction("timeout_phase1");
+    if (
+      room.status === "phase1" &&
+      remainingSec <= 0 &&
+      !timeoutInFlightRef.current &&
+      nowMs - lastTimeoutAttemptRef.current >= 1_500
+    ) {
+      lastTimeoutAttemptRef.current = nowMs;
+      timeoutInFlightRef.current = true;
+      void sendSilentAction("timeout_phase1").finally(() => {
+        timeoutInFlightRef.current = false;
+      });
     }
     if (
       room.status === "phase2" &&
       room.phase2PausedAt == null &&
       remainingSec <= 0 &&
-      !voteTriggeredRef.current
+      !voteInFlightRef.current &&
+      nowMs - lastVoteAttemptRef.current >= 1_500
     ) {
-      voteTriggeredRef.current = true;
-      void sendAction("start_vote");
+      lastVoteAttemptRef.current = nowMs;
+      voteInFlightRef.current = true;
+      void sendSilentAction("start_vote").finally(() => {
+        voteInFlightRef.current = false;
+      });
     }
-  }, [room, session, remainingSec, sendAction]);
+  }, [room, session, remainingSec, nowMs, sendSilentAction]);
 
   const currentPlayer =
     room?.players.find((p) => p.id === session?.playerId) ?? null;
@@ -309,13 +366,13 @@ export default function RoomPage() {
 
     if (
       room.kickVote &&
-      nowMs >= room.kickVote.expiresAt &&
+      syncedNowMs >= room.kickVote.expiresAt &&
       nowMs - lastKickExpireAttemptRef.current >= 4_000
     ) {
       lastKickExpireAttemptRef.current = nowMs;
       void sendSilentAction("resolve_expired_kick_vote");
     }
-  }, [room, session, currentPlayer, nowMs, sendSilentAction]);
+  }, [room, session, currentPlayer, nowMs, syncedNowMs, sendSilentAction]);
 
   const triggerDepress = useCallback((key: string) => {
     setDepressedKey(key);
@@ -564,7 +621,7 @@ export default function RoomPage() {
       <LobbyTabletop
         room={room}
         currentPlayerId={currentPlayer.id}
-        nowMs={nowMs}
+        nowMs={syncedNowMs}
         isHost={isHost}
         busyAction={busyAction}
         soundEnabled={soundEnabled}
@@ -597,7 +654,7 @@ export default function RoomPage() {
       currentPlayerId={currentPlayer.id}
       secret={secret}
       remainingSec={remainingSec}
-      nowMs={nowMs}
+      nowMs={syncedNowMs}
       isMaster={isMaster}
       isHost={isHost}
       busyAction={busyAction}

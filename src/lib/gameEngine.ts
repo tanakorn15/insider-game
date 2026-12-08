@@ -50,7 +50,7 @@ export function generateSecretToken(): string {
 }
 
 export function formatMMSS(sec: number): string {
-  const s = Math.max(0, Math.floor(sec));
+  const s = Math.max(0, Math.ceil(sec));
   const mins = Math.floor(s / 60);
   const rem = s % 60;
   return `${String(mins).padStart(2, "0")}:${String(rem).padStart(2, "0")}`;
