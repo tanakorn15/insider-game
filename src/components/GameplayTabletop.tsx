@@ -122,6 +122,8 @@ export function GameplayTabletop({
   const prevSignalNumRef = useRef<number>(room.lastSignal?.num ?? 0);
   const prevStatusRef = useRef(room.status);
   const criticalHapticRef = useRef(false);
+  const trainingEnabledRef = useRef(trainingEnabled);
+  trainingEnabledRef.current = trainingEnabled;
 
   const caseStr = String(room.caseNumber).padStart(3, "0");
   const deckMeta = DECK_LABELS[room.deck];
@@ -181,12 +183,12 @@ export function GameplayTabletop({
     } else if (room.status === "voteB") {
       setV2TargetId(null);
     } else if (room.status === "verdict" || room.status === "timeout") {
-      if (trainingEnabled) setCoachCompletedRound(true);
+      if (trainingEnabledRef.current) setCoachCompletedRound(true);
       setVerdictRevealed(false);
       const t = setTimeout(() => setVerdictRevealed(true), 160);
       return () => clearTimeout(t);
     }
-  }, [room.caseNumber, room.skipUsed, room.status, trainingEnabled]);
+  }, [room.caseNumber, room.status]);
 
   useEffect(() => {
     if (room.tieCandidates) setV2TargetId(null);
@@ -444,7 +446,7 @@ export function GameplayTabletop({
 
   // ==================== SOFT SPOTLIGHT STEP RESOLVER ====================
   function resolveSpotlightStep(): SpotlightStep | null {
-    if (!trainingEnabled || coachDismissedPhase) return null;
+    if (!trainingEnabled || coachDismissedPhase || holdingPeek) return null;
     if (
       rulesOpen ||
       pickingGuesser ||

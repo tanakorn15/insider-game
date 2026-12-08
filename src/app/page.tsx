@@ -553,7 +553,6 @@ export default function HomePage() {
                       DISCORD VOICE TABLETOP
                     </span>
                     <div className="hero-meta-right">
-                      <span className="hero-hint-text">แตะไพ่ดูบทบาท</span>
                       <button
                         id="soundToggleBtn"
                         type="button"
@@ -598,7 +597,6 @@ export default function HomePage() {
                   <div className="hero-svg-wrap">
                     <svg
                       viewBox="0 0 460 236"
-                      role="img"
                       aria-label="ภาพประกอบโต๊ะบอร์ดเกม Insider แสดงไพ่บทบาท Master, Insider, Commoner และนาฬิกาทรายทองเหลือง"
                     >
                       <defs>
@@ -886,6 +884,7 @@ export default function HomePage() {
                         }`}
                         tabIndex={0}
                         role="button"
+                        aria-pressed={activeRole === "master"}
                         aria-label="ไพ่บทบาท Master"
                         filter="url(#cardShadow)"
                         onMouseEnter={() => activateRoleCard("master", false)}
@@ -1004,6 +1003,7 @@ export default function HomePage() {
                         }`}
                         tabIndex={0}
                         role="button"
+                        aria-pressed={activeRole === "commoner"}
                         aria-label="ไพ่บทบาท Commoner"
                         filter="url(#cardShadow)"
                         onMouseEnter={() => activateRoleCard("commoner", false)}
@@ -1128,6 +1128,7 @@ export default function HomePage() {
                         }`}
                         tabIndex={0}
                         role="button"
+                        aria-pressed={activeRole === "insider"}
                         aria-label="ไพ่บทบาท Insider"
                         filter="url(#cardShadow)"
                         onMouseEnter={() => activateRoleCard("insider", false)}
@@ -1256,11 +1257,11 @@ export default function HomePage() {
                           >
                             จอมบงการแฝงตัว
                           </text>
-                          <g transform="translate(94, 144)">
+                          <g transform="translate(22, 22)">
                             <circle
                               cx="0"
                               cy="0"
-                              r="10.5"
+                              r="9"
                               fill="url(#waxSealGrad)"
                               stroke="#F2CA74"
                               strokeWidth="1"
@@ -1281,6 +1282,8 @@ export default function HomePage() {
                       </g>
                     </svg>
                   </div>
+
+                  <p className="hero-hint-text font-mono-jb">แตะไพ่ดูบทบาท</p>
 
                   {/* Title Overlaid Neatly Along Bottom Edge of Crest */}
                   <div className="hero-title-block">
