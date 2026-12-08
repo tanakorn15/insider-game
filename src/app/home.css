@@ -211,9 +211,9 @@
   transform-origin: center bottom;
 }
 
-.hero-card-group:hover,
-.hero-card-group:focus-visible {
-  filter: drop-shadow(0 14px 18px rgba(0, 0, 0, 0.68));
+.hero-card-group:hover .card-active-ring,
+.hero-card-group:focus-visible .card-active-ring {
+  opacity: 0.85;
 }
 
 .landing-root #roleCardMaster:hover,

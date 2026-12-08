@@ -886,7 +886,6 @@ export default function HomePage() {
                         role="button"
                         aria-pressed={activeRole === "master"}
                         aria-label="ไพ่บทบาท Master"
-                        filter="url(#cardShadow)"
                         onMouseEnter={() => activateRoleCard("master", false)}
                         onClick={() => activateRoleCard("master", true)}
                         onKeyDown={(e) => {
@@ -917,6 +916,7 @@ export default function HomePage() {
                             fill="url(#ivoryGrad)"
                             stroke="#C9BEA9"
                             strokeWidth="1.5"
+                            filter="url(#cardShadow)"
                           />
                           <rect
                             x="7"
@@ -1005,7 +1005,6 @@ export default function HomePage() {
                         role="button"
                         aria-pressed={activeRole === "commoner"}
                         aria-label="ไพ่บทบาท Commoner"
-                        filter="url(#cardShadow)"
                         onMouseEnter={() => activateRoleCard("commoner", false)}
                         onClick={() => activateRoleCard("commoner", true)}
                         onKeyDown={(e) => {
@@ -1036,6 +1035,7 @@ export default function HomePage() {
                             fill="url(#ivoryGrad)"
                             stroke="#C9BEA9"
                             strokeWidth="1.5"
+                            filter="url(#cardShadow)"
                           />
                           <rect
                             x="7"
@@ -1130,7 +1130,6 @@ export default function HomePage() {
                         role="button"
                         aria-pressed={activeRole === "insider"}
                         aria-label="ไพ่บทบาท Insider"
-                        filter="url(#cardShadow)"
                         onMouseEnter={() => activateRoleCard("insider", false)}
                         onClick={() => activateRoleCard("insider", true)}
                         onKeyDown={(e) => {
@@ -1159,6 +1158,7 @@ export default function HomePage() {
                             height="166"
                             rx="11"
                             fill="#F4EFE6"
+                            filter="url(#cardShadow)"
                           />
                           <rect
                             x="4"
