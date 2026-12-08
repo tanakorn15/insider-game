@@ -116,6 +116,9 @@ export function GameplayTabletop({
   // Soft Spotlight Training state
   const [coachStep, setCoachStep] = useState(0);
   const [coachDismissedPhase, setCoachDismissedPhase] = useState(false);
+  const [dismissedCoachKeys, setDismissedCoachKeys] = useState<
+    Record<string, boolean>
+  >({});
   const [coachCompletedRound, setCoachCompletedRound] = useState(false);
   const [isDesktopViewport, setIsDesktopViewport] = useState(true);
 
@@ -159,6 +162,7 @@ export function GameplayTabletop({
     setHoldingPeek(false);
     setCoachStep(0);
     setCoachDismissedPhase(false);
+    setDismissedCoachKeys({});
     setEvidenceSheetOpen(false);
     setMenuOpen(false);
     criticalHapticRef.current = false;
@@ -193,6 +197,13 @@ export function GameplayTabletop({
   useEffect(() => {
     if (room.tieCandidates) setV2TargetId(null);
   }, [room.tieCandidates]);
+
+  useEffect(() => {
+    if (trainingEnabled) {
+      setCoachDismissedPhase(false);
+      setDismissedCoachKeys({});
+    }
+  }, [trainingEnabled]);
 
   // Floating stamp + advance training step when Master stamps
   useEffect(() => {
@@ -373,19 +384,41 @@ export function GameplayTabletop({
       }
     }
     setHoldingPeek(true);
-    if (mode === "role" && !hasPeekedRole) {
-      setHasPeekedRole(true);
+    if (mode === "role") {
+      if (!hasPeekedRole) {
+        setHasPeekedRole(true);
+      } else if (trainingEnabled && !coachDismissedPhase) {
+        // Already saw step 2/2 before peeking again; don't re-pop it on release
+        setDismissedCoachKeys((prev) =>
+          prev["roleReveal:1"] ? prev : { ...prev, "roleReveal:1": true }
+        );
+      }
+    } else if (
+      mode === "secret" &&
+      isPhase1 &&
+      trainingEnabled &&
+      !coachDismissedPhase
+    ) {
+      if (coachStep === 0) {
+        setCoachStep(1);
+      } else {
+        const currentKey = !isMaster
+          ? "phase1:nonmaster"
+          : coachStep === 1
+          ? "phase1:1"
+          : "phase1:2";
+        setDismissedCoachKeys((prev) =>
+          prev[currentKey] ? prev : { ...prev, [currentKey]: true }
+        );
+      }
     }
     playTactileSound("flip", soundEnabled);
     vibrate(10);
   }
 
-  function endHoldPeek(mode: "role" | "secret") {
+  function endHoldPeek(_mode?: "role" | "secret") {
     if (!holdingPeek) return;
     setHoldingPeek(false);
-    if (mode === "role" && trainingEnabled) {
-      setCoachDismissedPhase(false);
-    }
   }
 
   function handleConfirmRoleReady() {
@@ -630,7 +663,11 @@ export function GameplayTabletop({
     return null;
   }
 
-  const spotlightStep = resolveSpotlightStep();
+  const rawSpotlightStep = resolveSpotlightStep();
+  const spotlightStep =
+    rawSpotlightStep && !dismissedCoachKeys[rawSpotlightStep.key]
+      ? rawSpotlightStep
+      : null;
 
   // ==================== RENDER HELPERS ====================
   function renderStampBadge(answer: AnswerType) {
