@@ -1167,6 +1167,7 @@ export async function POST(req: Request) {
           const validTarget = room.players.some(
             (p) =>
               p.id === targetId &&
+              p.id !== playerId &&
               p.id !== secret.masterId &&
               p.id !== room.guesserId
           );

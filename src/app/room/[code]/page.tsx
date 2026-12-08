@@ -6,7 +6,7 @@ import { doc, onSnapshot } from "firebase/firestore";
 import { GameplayTabletop } from "@/components/GameplayTabletop";
 import { LobbyTabletop } from "@/components/LobbyTabletop";
 import { getClientDb } from "@/lib/firebaseClient";
-import { playTactileSound } from "@/lib/sound";
+import { playTactileSound, syncWakeLock, unlockAudio } from "@/lib/sound";
 import type {
   PublicRoomState,
   SecretRevealResponse,
@@ -34,6 +34,7 @@ export default function RoomPage() {
 
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [soundEnabled, setSoundEnabled] = useState(true);
+  const [trainingEnabled, setTrainingEnabled] = useState(true);
   const [pickingGuesser, setPickingGuesser] = useState(false);
   const [depressedKey, setDepressedKey] = useState<string | null>(null);
   const [busyAction, setBusyAction] = useState(false);
@@ -60,6 +61,9 @@ export default function RoomPage() {
 
     const savedSound = localStorage.getItem("insider_sfx");
     if (savedSound === "off") setSoundEnabled(false);
+
+    const savedTraining = localStorage.getItem("insider_training_enabled");
+    if (savedTraining === "false") setTrainingEnabled(false);
 
     const raw = localStorage.getItem(`insider_session_${roomCode}`);
     if (raw) {
@@ -99,6 +103,30 @@ export default function RoomPage() {
 
     return () => unsubscribe();
   }, [roomCode]);
+
+  // Unlock iOS Safari AudioContext on first user touch & keep Screen Wake Lock during timers
+  useEffect(() => {
+    document.addEventListener("pointerdown", unlockAudio, {
+      once: true,
+      passive: true,
+    });
+    return () => {
+      document.removeEventListener("pointerdown", unlockAudio);
+      void syncWakeLock(false);
+    };
+  }, []);
+
+  useEffect(() => {
+    const activeTimer = room?.status === "phase1" || room?.status === "phase2";
+    void syncWakeLock(Boolean(activeTimer));
+    const onVis = () => {
+      if (document.visibilityState === "visible" && activeTimer) {
+        void syncWakeLock(true);
+      }
+    };
+    document.addEventListener("visibilitychange", onVis);
+    return () => document.removeEventListener("visibilitychange", onVis);
+  }, [room?.status]);
 
   // 250ms local clock tick for smooth diegetic ring & hourglass rendering
   useEffect(() => {
@@ -540,11 +568,19 @@ export default function RoomPage() {
         isHost={isHost}
         busyAction={busyAction}
         soundEnabled={soundEnabled}
+        trainingEnabled={trainingEnabled}
         error={error}
         onToggleSound={() => {
           setSoundEnabled((prev) => {
             const next = !prev;
             localStorage.setItem("insider_sfx", next ? "on" : "off");
+            return next;
+          });
+        }}
+        onToggleTraining={() => {
+          setTrainingEnabled((prev) => {
+            const next = !prev;
+            localStorage.setItem("insider_training_enabled", String(next));
             return next;
           });
         }}
@@ -566,6 +602,7 @@ export default function RoomPage() {
       isHost={isHost}
       busyAction={busyAction}
       soundEnabled={soundEnabled}
+      trainingEnabled={trainingEnabled}
       pickingGuesser={pickingGuesser}
       depressedKey={depressedKey}
       privateMemos={privateMemos}
@@ -576,6 +613,17 @@ export default function RoomPage() {
           localStorage.setItem("insider_sfx", next ? "on" : "off");
           return next;
         });
+      }}
+      onToggleTraining={() => {
+        setTrainingEnabled((prev) => {
+          const next = !prev;
+          localStorage.setItem("insider_training_enabled", String(next));
+          return next;
+        });
+      }}
+      onDisableTraining={() => {
+        setTrainingEnabled(false);
+        localStorage.setItem("insider_training_enabled", "false");
       }}
       onCycleMemo={cycleMemo}
       onSetPickingGuesser={setPickingGuesser}

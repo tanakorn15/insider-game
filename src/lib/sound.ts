@@ -14,9 +14,10 @@ export type SoundType =
   | "error";
 
 let audioCtx: AudioContext | null = null;
+let wakeLockSentinel: WakeLockSentinel | null = null;
 
-export function playTactileSound(type: SoundType, enabled: boolean): void {
-  if (!enabled || typeof window === "undefined") return;
+export function unlockAudio(): void {
+  if (typeof window === "undefined") return;
   try {
     if (!audioCtx) {
       const Ctx =
@@ -27,8 +28,50 @@ export function playTactileSound(type: SoundType, enabled: boolean): void {
       audioCtx = new Ctx();
     }
     if (audioCtx.state === "suspended") {
-      void audioCtx.resume();
+      void audioCtx.resume().catch(() => {});
     }
+  } catch {
+    // Ignore audio context unlock errors
+  }
+}
+
+export function vibrate(pattern: number | number[]): void {
+  if (typeof navigator === "undefined") return;
+  try {
+    if (navigator.vibrate) {
+      navigator.vibrate(pattern);
+    }
+  } catch {
+    // Ignore vibration errors
+  }
+}
+
+export async function syncWakeLock(shouldLock: boolean): Promise<void> {
+  if (typeof navigator === "undefined") return;
+  try {
+    const nav = navigator as Navigator & {
+      wakeLock?: { request: (type: "screen") => Promise<WakeLockSentinel> };
+    };
+    if (!nav.wakeLock) return;
+    if (shouldLock && !wakeLockSentinel) {
+      wakeLockSentinel = await nav.wakeLock.request("screen");
+      wakeLockSentinel.addEventListener("release", () => {
+        wakeLockSentinel = null;
+      });
+    } else if (!shouldLock && wakeLockSentinel) {
+      await wakeLockSentinel.release();
+      wakeLockSentinel = null;
+    }
+  } catch {
+    // Ignore wake lock permission/browser errors
+  }
+}
+
+export function playTactileSound(type: SoundType, enabled: boolean): void {
+  if (!enabled || typeof window === "undefined") return;
+  try {
+    unlockAudio();
+    if (!audioCtx) return;
     const now = audioCtx.currentTime;
     const osc = audioCtx.createOscillator();
     const gain = audioCtx.createGain();

@@ -8,9 +8,10 @@ import {
   getKickMajorityCount,
   validateKickTarget,
 } from "@/lib/roomRules";
-import { playTactileSound } from "@/lib/sound";
+import { playTactileSound, vibrate } from "@/lib/sound";
+import { LandscapeGuard } from "@/components/LandscapeGuard";
+import { RulesModal } from "@/components/RulesModal";
 import type { DeckId, MasterMode, PublicRoomState } from "@/lib/types";
-import "@/app/room/[code]/lobby.css";
 
 interface LobbyTabletopProps {
   room: PublicRoomState;
@@ -19,8 +20,10 @@ interface LobbyTabletopProps {
   isHost: boolean;
   busyAction: boolean;
   soundEnabled: boolean;
+  trainingEnabled: boolean;
   error: string | null;
   onToggleSound: () => void;
+  onToggleTraining: () => void;
   onAction: (action: string, extra?: Record<string, unknown>) => void;
   onLeaveLobby: () => void;
 }
@@ -68,138 +71,6 @@ function getDeckCount(deckId: DeckId): number {
   return WORD_BANK.filter((w) => w.deck === deckId).length;
 }
 
-function LobbyDeckIcon({ id }: { id: DeckId }) {
-  if (id === "all") {
-    return (
-      <svg width="100%" height="100%" viewBox="0 0 40 40" fill="none" aria-hidden="true">
-        <rect
-          x="6"
-          y="10"
-          width="14"
-          height="20"
-          rx="2.5"
-          transform="rotate(-12 13 20)"
-          stroke="#D9A441"
-          strokeWidth="1.5"
-        />
-        <rect
-          x="20"
-          y="10"
-          width="14"
-          height="20"
-          rx="2.5"
-          transform="rotate(12 27 20)"
-          stroke="#D9A441"
-          strokeWidth="1.5"
-        />
-        <rect
-          x="13"
-          y="8"
-          width="14"
-          height="22"
-          rx="2.5"
-          fill="#2c1217"
-          stroke="#F2CA74"
-          strokeWidth="1.6"
-        />
-        <polygon points="20,14 21.8,18.2 26,20 21.8,21.8 20,26 18.2,21.8 14,20 18.2,18.2" fill="#F2CA74" />
-      </svg>
-    );
-  }
-  if (id === "everyday") {
-    return (
-      <svg width="100%" height="100%" viewBox="0 0 40 40" fill="none" aria-hidden="true">
-        <path
-          d="M10 19 L14 10 H24 L28 19 Z"
-          fill="#D9A441"
-          fillOpacity="0.28"
-          stroke="#1C1917"
-          strokeWidth="1.6"
-          strokeLinejoin="round"
-        />
-        <path d="M19 19 V30 M13 32 H25" stroke="#1C1917" strokeWidth="1.8" strokeLinecap="round" />
-        <circle cx="31" cy="15" r="3.2" stroke="#966C20" strokeWidth="1.5" />
-        <path d="M31 18.5 V29 M31 26 H34" stroke="#966C20" strokeWidth="1.5" strokeLinecap="round" />
-      </svg>
-    );
-  }
-  if (id === "thai") {
-    return (
-      <svg width="100%" height="100%" viewBox="0 0 40 40" fill="none" aria-hidden="true">
-        <path d="M18 7 L19.8 13 H16.2 Z" fill="#966C20" />
-        <path
-          d="M13 18 L18 12 L23 18 Z"
-          fill="#D9A441"
-          fillOpacity="0.32"
-          stroke="#1C1917"
-          strokeWidth="1.4"
-          strokeLinejoin="round"
-        />
-        <path
-          d="M10 25 L18 17 L26 25 Z"
-          fill="#D9A441"
-          fillOpacity="0.2"
-          stroke="#1C1917"
-          strokeWidth="1.4"
-          strokeLinejoin="round"
-        />
-        <rect x="12" y="25" width="12" height="7" stroke="#1C1917" strokeWidth="1.4" />
-        <polygon points="31,9 32.3,12.5 35.8,13.8 32.3,15.1 31,18.6 29.7,15.1 26.2,13.8 29.7,12.5" fill="#D92B3A" />
-      </svg>
-    );
-  }
-  if (id === "places") {
-    return (
-      <svg width="100%" height="100%" viewBox="0 0 40 40" fill="none" aria-hidden="true">
-        <circle
-          cx="19"
-          cy="21"
-          r="10"
-          fill="#D9A441"
-          fillOpacity="0.18"
-          stroke="#1C1917"
-          strokeWidth="1.6"
-        />
-        <ellipse
-          cx="19"
-          cy="21"
-          rx="4.5"
-          ry="10"
-          stroke="#1C1917"
-          strokeOpacity="0.7"
-          strokeWidth="1.2"
-        />
-        <line
-          x1="9"
-          y1="21"
-          x2="29"
-          y2="21"
-          stroke="#1C1917"
-          strokeOpacity="0.7"
-          strokeWidth="1.2"
-        />
-        <path d="M30 8 A4.5 4.5 0 1 0 34 14 A3.5 3.5 0 1 1 30 8 Z" fill="#966C20" />
-      </svg>
-    );
-  }
-  return (
-    <svg width="100%" height="100%" viewBox="0 0 40 40" fill="none" aria-hidden="true">
-      <circle
-        cx="20"
-        cy="20"
-        r="14"
-        stroke="#D9A441"
-        strokeOpacity="0.6"
-        strokeWidth="1.3"
-        strokeDasharray="10 4"
-      />
-      <path d="M10 20 Q20 12 30 20 Q20 28 10 20 Z" fill="#1E1B1A" stroke="#F2CA74" strokeWidth="1.5" />
-      <circle cx="20" cy="20" r="3.4" fill="#D92B3A" />
-      <circle cx="20" cy="20" r="1.3" fill="#F4EFE6" />
-    </svg>
-  );
-}
-
 export function LobbyTabletop({
   room,
   currentPlayerId,
@@ -207,40 +78,37 @@ export function LobbyTabletop({
   isHost,
   busyAction,
   soundEnabled,
+  trainingEnabled,
   error,
   onToggleSound,
+  onToggleTraining,
   onAction,
   onLeaveLobby,
 }: LobbyTabletopProps) {
-  const [mobileTab, setMobileTab] = useState<"seats" | "setup">("seats");
   const [copiedToast, setCopiedToast] = useState(false);
   const [shareModalOpen, setShareModalOpen] = useState(false);
+  const [rulesOpen, setRulesOpen] = useState(false);
   const [inviteUrl, setInviteUrl] = useState("");
   const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
   const [modalCopied, setModalCopied] = useState(false);
   const [canNativeShare, setCanNativeShare] = useState(false);
-  const [summaryPulseKey, setSummaryPulseKey] = useState(0);
 
-  const prevPlayersCountRef = useRef(room.players.length);
-  const [newlyAddedId, setNewlyAddedId] = useState<string | null>(null);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const modalCopyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const prevSettingsKeyRef = useRef<string>("");
 
   useEffect(() => {
     if (typeof window === "undefined") return;
     const url = `${window.location.origin}/room/${room.code}`;
     setInviteUrl(url);
-    setCanNativeShare(typeof navigator !== "undefined" && typeof navigator.share === "function");
+    setCanNativeShare(
+      typeof navigator !== "undefined" && typeof navigator.share === "function"
+    );
 
     let cancelled = false;
     QRCode.toDataURL(url, {
       width: 240,
       margin: 2,
-      color: {
-        dark: "#1C1917",
-        light: "#FAF6EE",
-      },
+      color: { dark: "#1C1917", light: "#FAF6EE" },
     })
       .then((dataUrl) => {
         if (!cancelled) setQrDataUrl(dataUrl);
@@ -254,40 +122,13 @@ export function LobbyTabletop({
 
   useEffect(() => {
     return () => {
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
       if (modalCopyTimerRef.current) clearTimeout(modalCopyTimerRef.current);
     };
   }, []);
 
   const timerSec = room.phase1DurationSec || 300;
-  const timerLabel = timerSec === 180 ? "03:00" : "05:00";
   const masterMode: MasterMode = room.masterMode ?? "rotate";
-  const masterModeLabel =
-    masterMode === "random" ? "สุ่มจากคนในโต๊ะ" : "สลับวน";
-
-  // Pulse summary strip whenever deck, timer, or master mode changes
-  const settingsKey = `${room.deck}:${timerSec}:${masterMode}`;
-  useEffect(() => {
-    if (prevSettingsKeyRef.current && prevSettingsKeyRef.current !== settingsKey) {
-      setSummaryPulseKey((k) => k + 1);
-    }
-    prevSettingsKeyRef.current = settingsKey;
-  }, [settingsKey]);
-
-  // Animate newly joined seat placard
-  useEffect(() => {
-    if (room.players.length > prevPlayersCountRef.current) {
-      const latest = room.players[room.players.length - 1];
-      if (latest) setNewlyAddedId(latest.id);
-    }
-    prevPlayersCountRef.current = room.players.length;
-  }, [room.players]);
-
-  useEffect(() => {
-    return () => {
-      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
-    };
-  }, []);
-
   const slots = Array.from({ length: 8 }, (_, idx) => room.players[idx] ?? null);
   const playerCount = room.players.length;
   const isReady = playerCount >= 4;
@@ -295,6 +136,7 @@ export function LobbyTabletop({
 
   const selectedDeckMeta =
     LOBBY_DECKS.find((d) => d.id === room.deck) ?? LOBBY_DECKS[0];
+  const selectedDeckCount = getDeckCount(selectedDeckMeta.id);
 
   const activeKickVote =
     room.kickVote && nowMs < room.kickVote.expiresAt ? room.kickVote : null;
@@ -319,27 +161,14 @@ export function LobbyTabletop({
       room.systemNoticeAt &&
       nowMs - room.systemNoticeAt < 15_000
   );
-  const selectedDeckCount = getDeckCount(selectedDeckMeta.id);
 
   function copyInviteLink(fromModal = false) {
     const url = inviteUrl || `${window.location.origin}/room/${room.code}`;
     if (navigator.clipboard?.writeText) {
       navigator.clipboard.writeText(url).catch(() => {});
-    } else {
-      try {
-        const ta = document.createElement("textarea");
-        ta.value = url;
-        ta.style.position = "fixed";
-        ta.style.opacity = "0";
-        document.body.appendChild(ta);
-        ta.select();
-        document.execCommand("copy");
-        document.body.removeChild(ta);
-      } catch {
-        // Ignore clipboard errors
-      }
     }
     playTactileSound("stamp", soundEnabled);
+    vibrate(15);
     if (fromModal) {
       setModalCopied(true);
       if (modalCopyTimerRef.current) clearTimeout(modalCopyTimerRef.current);
@@ -349,10 +178,6 @@ export function LobbyTabletop({
       if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
       toastTimerRef.current = setTimeout(() => setCopiedToast(false), 1800);
     }
-  }
-
-  function handleCopyCode() {
-    copyInviteLink(false);
   }
 
   async function handleNativeShare() {
@@ -368,46 +193,50 @@ export function LobbyTabletop({
         url,
       });
     } catch {
-      // User dismissed share sheet
+      // Dismissed share sheet
     }
   }
 
   function handleSelectDeck(deckId: DeckId) {
     if (!isHost || busyAction) return;
     playTactileSound("card", soundEnabled);
+    vibrate(10);
     onAction("set_deck", { deck: deckId });
   }
 
   function handleSelectTimer(sec: 300 | 180) {
     if (!isHost || busyAction || timerSec === sec) return;
     playTactileSound("rustle", soundEnabled);
+    vibrate(10);
     onAction("set_settings", { phase1DurationSec: sec });
   }
 
   function handleSelectMasterMode(mode: MasterMode) {
     if (!isHost || busyAction || masterMode === mode) return;
     playTactileSound("rustle", soundEnabled);
+    vibrate(10);
     onAction("set_settings", { masterMode: mode });
   }
 
   function handleStartRound() {
     if (!isHost || !isReady || busyAction) return;
     playTactileSound("shuffle", soundEnabled);
+    vibrate(20);
     onAction("start_round");
   }
 
-  function renderCtaButton() {
+  function renderCtaButton(isMobile = false) {
     if (!isHost) {
       return (
         <button
           type="button"
           disabled
-          className="cta-btn-base btn-deal-locked"
+          className={`w-full min-h-[54px] rounded-xl px-4 py-2.5 flex flex-col items-center justify-center font-heading bg-[#2C1418] text-ivory/55 border border-dashed border-brass/30 cursor-not-allowed`}
         >
-          <span className="cta-main-text font-heading">
+          <span className={isMobile ? "text-sm font-bold" : "text-base font-bold"}>
             รอ Host กดแจกไพ่บทบาท &amp; เริ่มเกม...
           </span>
-          <span className="cta-subtext font-mono-jb">
+          <span className="font-mono text-[10px] opacity-85">
             {isReady
               ? `พร้อมเริ่มเกม • ${playerCount} / 8 คน`
               : `ต้องการอีก ${needed} คน (ขั้นต่ำ 4 คน)`}
@@ -421,18 +250,20 @@ export function LobbyTabletop({
         type="button"
         disabled={!isReady || busyAction}
         onClick={handleStartRound}
-        className={`cta-btn-base ${
-          isReady ? "btn-deal-ready" : "btn-deal-locked"
+        className={`w-full min-h-[54px] rounded-xl px-4 py-2.5 flex flex-col items-center justify-center font-heading transition ${
+          isReady
+            ? "bg-gradient-to-b from-[#E23443] to-[#BA1D2B] text-ivory border border-brass-light/50 shadow-[0_5px_0_#700F18,0_12px_24px_rgba(0,0,0,0.5)] active:translate-y-0.5 cursor-pointer disabled:opacity-70"
+            : "bg-[#2C1418] text-ivory/50 border border-dashed border-brass/30 cursor-not-allowed"
         }`}
       >
-        <span className="cta-main-text font-heading">
+        <span className={isMobile ? "text-base font-bold" : "text-base font-bold"}>
           {busyAction
             ? "กำลังแจกไพ่บทบาท..."
             : isReady
             ? "แจกไพ่บทบาท & เริ่มเกม"
             : `รอเพื่อนอีก ${needed} คน...`}
         </span>
-        <span className="cta-subtext font-mono-jb">
+        <span className="font-mono text-[10px] opacity-85">
           {isReady
             ? `พร้อมเริ่มเกม • ${playerCount} / 8 คน`
             : "ต้องการขั้นต่ำ 4 คนเพื่อเริ่มเกม"}
@@ -442,15 +273,11 @@ export function LobbyTabletop({
   }
 
   return (
-    <main className="lobby-placards-root">
-      <div className="lobby-felt-grain" aria-hidden="true" />
-
-      <div className="lobby-shell">
-        {/* ================================================================
-             1. TOP HEADER BAR
-             ================================================================ */}
-        <header className="lobby-top-header">
-          <div className="lobby-brand-left">
+    <div className="relative w-full min-h-[100dvh] desk:h-[100dvh] desk:overflow-hidden table-felt text-ivory font-body flex flex-col">
+      <div className="w-full flex-1 max-w-7xl mx-auto px-3.5 desk:px-6 pt-safe flex flex-col gap-3.5 min-h-0">
+        {/* TOP HEADER */}
+        <header className="flex items-center justify-between gap-2 pb-2.5 border-b border-brass/25 shrink-0 flex-wrap">
+          <div className="flex items-center gap-2.5 flex-wrap min-w-0">
             <button
               type="button"
               disabled={busyAction}
@@ -458,50 +285,66 @@ export function LobbyTabletop({
                 playTactileSound("rustle", soundEnabled);
                 onLeaveLobby();
               }}
-              className="lobby-back-btn"
+              className="min-h-[40px] desk:min-h-[34px] inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-black/45 border border-brass/35 text-xs font-heading font-bold text-ivory hover:border-brass hover:text-brass-light transition disabled:opacity-50"
               title="ออกจากโต๊ะและกลับไปหน้าหลัก"
             >
-              <svg
-                width="14"
-                height="14"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2.4"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
-              >
-                <path d="M19 12H5M12 19l-7-7 7-7" />
-              </svg>
-              <span>กลับหน้าหลัก</span>
+              <span>←</span>
+              <span>หน้าหลัก</span>
             </button>
 
-            <div className="lobby-brand-wrap">
-              <h1 className="lobby-brand-title font-heading">
-                <span>INSIDER</span>
-                <span className="lobby-brand-slash font-mono-jb">//</span>
-                <span className="lobby-brand-sub-title">โต๊ะเตรียมเกม</span>
+            <div className="min-w-0">
+              <h1 className="font-heading text-lg desk:text-xl font-bold text-ivory flex items-center gap-1.5">
+                <span className="tracking-wide">INSIDER</span>
+                <span className="font-mono text-brass/80 text-sm">//</span>
+                <span className="text-brass-light">โต๊ะเตรียมเกม</span>
               </h1>
-              <p className="header-subtitle">
-                บอร์ดเกมทายคำจับผิด • 4–8 คน • Case #{String(room.caseNumber).padStart(3, "0")}
+              <p className="text-xs text-ivory/65 hidden sm:block">
+                บอร์ดเกมทายคำจับผิด • 4–8 คน • Case #
+                {String(room.caseNumber).padStart(3, "0")}
               </p>
             </div>
           </div>
 
-          <div className="lobby-header-tools">
+          <div className="flex items-center gap-1.5 desk:gap-2 flex-wrap">
+            <button
+              type="button"
+              onClick={() => {
+                playTactileSound("card", soundEnabled);
+                onToggleTraining();
+              }}
+              className={`min-h-[40px] desk:min-h-[34px] inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-black/45 border text-xs font-heading font-semibold transition ${
+                trainingEnabled
+                  ? "border-brass text-brass-light bg-brass/15"
+                  : "border-brass/30 text-ivory/60"
+              }`}
+              title="เปิด/ปิดระบบฝึกสอนผู้เล่นใหม่"
+            >
+              🎓 ฝึกสอน: {trainingEnabled ? "ON" : "OFF"}
+            </button>
+
             <button
               type="button"
               onClick={() => {
                 playTactileSound("rustle", !soundEnabled);
                 onToggleSound();
               }}
-              className={`lobby-sfx-btn font-mono-jb ${
-                soundEnabled ? "" : "is-muted"
+              className={`min-h-[40px] desk:min-h-[34px] inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-black/45 border border-brass/35 text-xs font-heading font-semibold transition ${
+                soundEnabled ? "text-brass-light" : "text-ivory/55"
               }`}
               title="เปิด/ปิดเสียงเอฟเฟกต์"
             >
-              <span>{soundEnabled ? "เสียง ON" : "เสียง OFF"}</span>
+              {soundEnabled ? "🔊 ON" : "🔇 OFF"}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                playTactileSound("card", soundEnabled);
+                setRulesOpen(true);
+              }}
+              className="min-h-[40px] desk:min-h-[34px] inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-black/45 border border-brass/35 text-xs font-heading font-semibold text-ivory hover:border-brass transition"
+            >
+              📖 กติกา
             </button>
 
             <button
@@ -510,52 +353,26 @@ export function LobbyTabletop({
                 playTactileSound("card", soundEnabled);
                 setShareModalOpen(true);
               }}
-              className="lobby-share-btn"
+              className="min-h-[40px] desk:min-h-[34px] inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-brass/15 border border-brass/55 text-xs font-heading font-bold text-brass-light hover:bg-brass/25 transition"
               title="แชร์ลิงก์ห้องและ QR Code"
             >
-              <svg
-                width="14"
-                height="14"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                aria-hidden="true"
-              >
-                <rect x="3" y="3" width="7" height="7" rx="1" />
-                <rect x="14" y="3" width="7" height="7" rx="1" />
-                <rect x="3" y="14" width="7" height="7" rx="1" />
-                <path d="M14 14h3v3h-3zM17 17h4v4h-4zM14 20h1M20 14h1" />
-              </svg>
-              <span>แชร์ / QR</span>
+              <span>QR</span>
             </button>
 
-            <div className="room-ticket-wrap">
+            <div className="relative">
               <button
                 type="button"
-                onClick={handleCopyCode}
-                className="room-ticket"
+                onClick={() => copyInviteLink(false)}
+                className="min-h-[40px] desk:min-h-[34px] bg-gradient-to-b from-[#F7F3EB] to-[#EAE1D0] text-ink border border-brass/65 border-b-[3px] border-b-[#C8BBA2] rounded-lg px-2.5 py-1 flex items-center gap-1.5 text-xs font-semibold shadow-md active:translate-y-0.5"
                 title="คลิกเพื่อคัดลอกลิงก์เชิญเข้าห้อง"
               >
-                <span className="room-ticket-label">รหัสห้อง:</span>
-                <span className="room-ticket-code font-mono-jb">
+                <span className="hidden sm:inline text-ink/70">ห้อง:</span>
+                <span className="font-mono text-sm font-bold tracking-widest text-crimson">
                   {room.code}
                 </span>
-                <svg
-                  className="room-ticket-icon"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  aria-hidden="true"
-                >
-                  <rect x="9" y="9" width="13" height="13" rx="2" />
-                  <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
-                </svg>
               </button>
-
               {copiedToast && (
-                <span className="copied-toast font-mono-jb animate-stamp">
+                <span className="absolute -bottom-8 right-0 px-2.5 py-1 rounded border border-crimson bg-[#1C080C] text-crimson font-mono text-[10px] font-bold whitespace-nowrap z-30 shadow-lg">
                   ✓ คัดลอกลิงก์ห้อง {room.code} แล้ว!
                 </span>
               )}
@@ -563,31 +380,40 @@ export function LobbyTabletop({
           </div>
         </header>
 
+        {/* BANNERS */}
         {error && (
-          <div className="lobby-error-banner" role="alert">
+          <div
+            role="alert"
+            className="px-3 py-2 rounded-lg bg-crimson/20 border border-crimson text-red-200 text-xs font-semibold text-center shrink-0"
+          >
             {error}
           </div>
         )}
 
         {showSystemNotice && (
-          <div className="lobby-status-banner is-notice" role="status">
-            <span>📣 {room.systemNotice}</span>
+          <div
+            role="status"
+            className="px-3.5 py-2 rounded-xl bg-brass/15 border border-brass/55 text-amber-200 text-xs font-semibold shrink-0"
+          >
+            📣 {room.systemNotice}
           </div>
         )}
 
         {activeKickVote && (
-          <div className="lobby-status-banner is-kick-vote" role="dialog" aria-label="โหวตเตะผู้เล่น">
-            <div>
-              <span>
-                🚨 <strong>{activeKickVote.initiatedByName}</strong> เสนอโหวตเตะ{" "}
-                <strong>{activeKickVote.targetName}</strong>{" "}
-                <span className="font-mono-jb" style={{ color: "#F2CA74" }}>
-                  ({activeKickVote.yesIds.length}/{kickMajority} เสียง •{" "}
-                  {kickSecLeft}s)
-                </span>
+          <div
+            role="dialog"
+            aria-label="โหวตเตะผู้เล่น"
+            className="px-3.5 py-2.5 rounded-xl bg-gradient-to-br from-red-950/90 to-[#2C0F14]/95 border border-crimson/75 text-ivory text-xs font-semibold flex flex-wrap items-center justify-between gap-2 shadow-lg shrink-0"
+          >
+            <span>
+              🚨 <strong>{activeKickVote.initiatedByName}</strong> เสนอโหวตเตะ{" "}
+              <strong>{activeKickVote.targetName}</strong>{" "}
+              <span className="font-mono text-brass-light">
+                ({activeKickVote.yesIds.length}/{kickMajority} เสียง •{" "}
+                {kickSecLeft}s)
               </span>
-            </div>
-            <div className="banner-btn-group">
+            </span>
+            <div className="flex items-center gap-2 shrink-0">
               {canVoteKickNow ? (
                 <>
                   <button
@@ -597,7 +423,7 @@ export function LobbyTabletop({
                       playTactileSound("stamp", soundEnabled);
                       onAction("cast_kick_vote", { approve: true });
                     }}
-                    className="banner-btn is-yes"
+                    className="min-h-[36px] px-3 py-1 rounded-lg bg-crimson text-ivory font-heading font-bold text-xs"
                   >
                     ✓ เห็นด้วยเตะ
                   </button>
@@ -608,94 +434,60 @@ export function LobbyTabletop({
                       playTactileSound("rustle", soundEnabled);
                       onAction("cast_kick_vote", { approve: false });
                     }}
-                    className="banner-btn is-no"
+                    className="min-h-[36px] px-3 py-1 rounded-lg bg-white/15 border border-white/25 text-ivory font-heading font-bold text-xs"
                   >
                     ✗ ไม่เห็นด้วย
                   </button>
                 </>
               ) : activeKickVote.targetId === currentPlayerId ? (
-                <span className="font-mono-jb" style={{ fontSize: "11px", color: "#FECACA" }}>
+                <span className="font-mono text-[11px] text-red-200">
                   กำลังโหวตเกี่ยวกับคุณ...
                 </span>
               ) : (
-                <span className="font-mono-jb" style={{ fontSize: "11px", color: "#FDE68A" }}>
-                  ✓ คุณลงคะแนนแล้ว — รอเพื่อนที่เหลือ
+                <span className="font-mono text-[11px] text-amber-200">
+                  ✓ ลงคะแนนแล้ว — รอเพื่อน
                 </span>
               )}
             </div>
           </div>
         )}
 
-        {/* ================================================================
-             MOBILE PORTRAIT ONLY: 2-TAB DOSSIER SWITCHER
-             ================================================================ */}
-        <div className="mp-only mp-tabs-bar">
-          <button
-            type="button"
-            onClick={() => {
-              setMobileTab("seats");
-              playTactileSound("rustle", soundEnabled);
-            }}
-            className={`mp-tab-btn ${
-              mobileTab === "seats" ? "is-active" : ""
-            }`}
-          >
-            🪑 ที่นั่งในโต๊ะ ({playerCount}/8)
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setMobileTab("setup");
-              playTactileSound("rustle", soundEnabled);
-            }}
-            className={`mp-tab-btn ${
-              mobileTab === "setup" ? "is-active" : ""
-            }`}
-          >
-            🃏 กองไพ่ &amp; ตั้งค่า
-          </button>
-        </div>
-
-        {/* ================================================================
-             2. MAIN 2-COLUMN ARCHITECTURE (2x4 PLACARDS + WIDE SETUP)
-             ================================================================ */}
-        <div className="lobby-columns">
-          {/* LEFT COLUMN: 2x4 LARGE SEAT PLACARDS + SUMMARY STRIP */}
-          <section
-            className={`col-seats ${
-              mobileTab !== "seats" ? "mp-hidden" : ""
-            }`}
-          >
-            <div className="seats-header-row">
-              <div className="seats-count-group">
-                <span className="seats-brass-dot" />
-                <span className="seats-count-label">
+        {/* MAIN CONTENT: Mobile Single-Layer Scroll / Desktop 2-Column */}
+        <div className="flex-1 desk:min-h-0 grid grid-cols-1 desk:grid-cols-12 gap-4 items-stretch pb-28 desk:pb-5">
+          {/* LEFT: PLAYERS TABLE */}
+          <section className="desk:col-span-7 flex flex-col justify-between gap-3 rounded-2xl p-3.5 desk:p-4 border border-brass/35 bg-black/35 shadow-2xl desk:min-h-0">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-brass/20 shrink-0">
+              <div className="flex items-center gap-2 font-heading text-sm font-bold">
+                <span className="w-2 h-2 rounded-full bg-brass" />
+                <span>
                   ผู้เล่นในโต๊ะ:{" "}
-                  <span className="seats-count-num font-mono-jb">
+                  <span className="font-mono text-brass-light">
                     {playerCount} / 8 คน
                   </span>
                 </span>
               </div>
 
-              <div className="seats-header-actions">
+              <div className="flex items-center gap-1.5 flex-wrap">
                 {isHost && playerCount < 8 && (
                   <button
                     type="button"
                     disabled={busyAction}
                     onClick={() => {
                       playTactileSound("card", soundEnabled);
+                      vibrate(10);
                       onAction("add_bot");
                     }}
-                    className="add-bot-header-btn"
+                    className="min-h-[38px] px-3 py-1 rounded-full border border-brass/50 bg-brass/15 hover:bg-brass/30 text-brass-light font-heading text-xs font-bold transition disabled:opacity-45"
                     title="เพิ่มบอทอัตโนมัติในที่นั่งว่าง"
                   >
                     + เพิ่มบอท
                   </button>
                 )}
-
                 <span
-                  className={`role-dist-pill font-mono-jb ${
-                    isReady ? "is-ready" : "is-waiting"
+                  className={`px-2.5 py-1 rounded-full font-mono text-[10.5px] border ${
+                    isReady
+                      ? "bg-emerald-950/80 border-emerald-400/40 text-emerald-200"
+                      : "bg-crimson/20 border-crimson/55 text-brass-light"
                   }`}
                 >
                   {isReady
@@ -705,9 +497,8 @@ export function LobbyTabletop({
               </div>
             </div>
 
-            {/* 2x4 Grid of Large Tactile Seat Placards */}
-            <div className="placards-scroll">
-              <div className="placards-grid">
+            <div className="desk:flex-1 desk:min-h-0 desk:overflow-y-auto pr-0.5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 {slots.map((player, idx) => {
                   const seatNum = idx + 1;
                   if (player) {
@@ -724,48 +515,47 @@ export function LobbyTabletop({
                     return (
                       <div
                         key={player.id}
-                        className={`seat-placard ${
-                          player.id === newlyAddedId ? "animate-seat-pop" : ""
-                        }`}
+                        className="rounded-xl px-3 py-2.5 flex items-center justify-between gap-2 bg-gradient-to-b from-[#F8F3EA] to-[#EFE7D8] text-ink border border-ink/15 border-b-4 border-b-[#D5CAB8] shadow-lg min-w-0"
                       >
-                        <div className="placard-left">
+                        <div className="flex items-center gap-2.5 min-w-0 flex-1">
                           <div
-                            className={`placard-avatar font-heading ${
-                              isBot ? "is-bot" : ""
+                            className={`relative w-9 h-9 rounded-full shrink-0 flex items-center justify-center font-heading font-bold text-sm border ${
+                              isBot
+                                ? "bg-slate-900 border-slate-400/55 text-slate-200"
+                                : "bg-[#2C1217] border-brass/50 text-brass-light"
                             }`}
                           >
                             <span>{isBot ? "🤖" : initial}</span>
-                            <span
-                              className="placard-ready-dot"
-                              title="พร้อมเล่น"
-                            />
+                            <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emeraldInk border-2 border-ivory" />
                           </div>
-                          <div className="placard-info">
-                            <div className="placard-name-row">
-                              <span className="placard-name font-heading">
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-1 flex-wrap">
+                              <span className="font-heading text-sm font-bold text-ink truncate">
                                 {player.name}
                               </span>
                               {isBot && (
-                                <span className="placard-bot-badge font-mono-jb">
+                                <span className="px-1.5 py-0.5 rounded bg-slate-800 text-blue-300 font-mono text-[9px] font-bold leading-none">
                                   BOT
                                 </span>
                               )}
                               {isSlotHost && (
-                                <span className="placard-host-badge font-mono-jb">
+                                <span className="px-1.5 py-0.5 rounded bg-brass text-[#1A1108] font-mono text-[9px] font-bold leading-none">
                                   👑 HOST
                                 </span>
                               )}
                               {isYou && (
-                                <span className="placard-you-badge font-mono-jb">
+                                <span className="px-1.5 py-0.5 rounded bg-ink/10 text-ink font-mono text-[9px] font-bold leading-none">
                                   คุณ
                                 </span>
                               )}
                             </div>
-                            <span className="placard-sub">{subLabel}</span>
+                            <span className="block mt-0.5 text-[11px] text-ink-soft">
+                              {subLabel}
+                            </span>
                           </div>
                         </div>
 
-                        <div className="placard-right-tools">
+                        <div className="shrink-0">
                           {isBot && isHost ? (
                             <button
                               type="button"
@@ -774,7 +564,7 @@ export function LobbyTabletop({
                                 playTactileSound("rustle", soundEnabled);
                                 onAction("remove_bot", { targetId: player.id });
                               }}
-                              className="placard-icon-btn"
+                              className="min-w-[40px] min-h-[38px] px-2 rounded-lg border border-ink/20 bg-ink/5 hover:bg-crimson/15 hover:text-red-700 text-ink-soft font-heading text-xs font-bold transition"
                               title={`นำ ${player.name} ออกจากโต๊ะ`}
                             >
                               ✕ ลบ
@@ -801,7 +591,7 @@ export function LobbyTabletop({
                                       targetId: player.id,
                                     });
                                   }}
-                                  className="placard-icon-btn"
+                                  className="min-h-[38px] px-2 rounded-lg border border-ink/20 bg-ink/5 hover:bg-crimson/15 hover:text-red-700 text-ink-soft font-heading text-xs font-bold transition disabled:opacity-45"
                                   title={
                                     kickValidation.ok
                                       ? `เสนอโหวตเตะ ${player.name} (ต้องการ ${kickValidation.majorityNeeded}/${kickValidation.eligibleVoterIds.length} เสียง)`
@@ -812,51 +602,31 @@ export function LobbyTabletop({
                                 </button>
                               );
                             })()
-                          ) : (
-                            <div
-                              className="placard-card-mini"
-                              title={
-                                isSlotHost
-                                  ? "เจ้าโต๊ะ (ไม่สามารถเตะได้)"
-                                  : "ไพ่บทบาทคว่ำหน้า"
-                              }
-                            >
-                              <svg
-                                width="14"
-                                height="14"
-                                viewBox="0 0 24 24"
-                                fill="none"
-                                stroke="currentColor"
-                                strokeWidth="2"
-                                style={{ position: "relative", zIndex: 1 }}
-                                aria-hidden="true"
-                              >
-                                <path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6Z" />
-                                <circle cx="12" cy="12" r="2.5" fill="currentColor" />
-                              </svg>
-                            </div>
-                          )}
+                          ) : null}
                         </div>
                       </div>
                     );
                   }
 
                   return (
-                    <div key={`empty-${seatNum}`} className="seat-placard-empty">
-                      <div className="placard-left">
-                        <div className="placard-avatar-empty font-mono-jb">
+                    <div
+                      key={`empty-${seatNum}`}
+                      className="rounded-xl px-3 py-2.5 flex items-center justify-between gap-2 border border-dashed border-brass/30 bg-black/30 text-ivory/50"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div className="w-9 h-9 rounded-full border border-dashed border-brass/35 flex items-center justify-center font-mono text-xs text-brass/60 shrink-0">
                           #{seatNum}
                         </div>
-                        <div className="placard-info">
-                          <span className="placard-name-empty">
+                        <div className="min-w-0">
+                          <span className="block text-xs font-semibold">
                             ที่นั่งว่าง #{seatNum}
                           </span>
-                          <span className="placard-sub-empty">
-                            {isHost ? "รอผู้เล่น หรือเพิ่มบอท" : "รอผู้เล่นเข้าร่วม"}
+                          <span className="block text-[10.5px] opacity-65">
+                            {isHost ? "รอเพื่อน หรือเพิ่มบอท" : "รอผู้เล่นเข้าร่วม"}
                           </span>
                         </div>
                       </div>
-                      {isHost ? (
+                      {isHost && (
                         <button
                           type="button"
                           disabled={busyAction}
@@ -864,13 +634,10 @@ export function LobbyTabletop({
                             playTactileSound("card", soundEnabled);
                             onAction("add_bot");
                           }}
-                          className="add-bot-seat-btn"
-                          title="เพิ่มบอทลงในที่นั่งนี้"
+                          className="min-h-[38px] px-2.5 py-1 rounded-lg border border-brass/45 bg-brass/15 text-brass-light font-heading text-xs font-bold shrink-0"
                         >
                           + บอท
                         </button>
-                      ) : (
-                        <div className="placard-card-mini-empty" />
                       )}
                     </div>
                   );
@@ -878,196 +645,110 @@ export function LobbyTabletop({
               </div>
             </div>
 
-            {/* Compact Tabletop Summary Strip */}
-            <div
-              key={summaryPulseKey}
-              className={`summary-strip ${
-                summaryPulseKey > 0 ? "animate-summary-pulse" : ""
-              }`}
-            >
-              <div className="summary-deck-left">
-                <div className="summary-deck-icon">
-                  <svg
-                    width="20"
-                    height="20"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                    aria-hidden="true"
-                  >
-                    <rect x="4" y="3" width="13" height="17" rx="2" />
-                    <path d="M9 7h6M9 11h6" />
-                  </svg>
-                </div>
-                <div style={{ minWidth: 0 }}>
-                  <span className="summary-deck-kicker font-mono-jb">
-                    สำรับที่วางบนโต๊ะ
-                  </span>
-                  <strong className="summary-deck-text">
-                    {selectedDeckMeta.name} ({selectedDeckCount} ใบ)
-                  </strong>
-                </div>
+            {/* SUMMARY STRIP */}
+            <div className="rounded-xl border border-brass/30 bg-black/45 px-3 py-2 flex flex-wrap items-center justify-between gap-2 shrink-0">
+              <div className="text-xs font-bold">
+                <span className="block font-mono text-[10px] text-brass">
+                  สำรับที่วางบนโต๊ะ
+                </span>
+                {selectedDeckMeta.name} ({selectedDeckCount} ใบ)
               </div>
-
-              <div className="summary-meta-right">
-                <div className="summary-timer-chip">
-                  <svg
-                    width="16"
-                    height="16"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2"
-                    aria-hidden="true"
-                  >
-                    <path d="M6 2h12M6 22h12M7 2v4a5 5 0 0 0 5 5 5 5 0 0 0 5-5V2M7 22v-4a5 5 0 0 1 5-5 5 5 0 0 1 5 5v4" />
-                  </svg>
-                  <span className="summary-timer-text font-mono-jb">
-                    {timerLabel}
-                  </span>
-                </div>
-                <span className="summary-master-badge">{masterModeLabel}</span>
+              <div className="flex items-center gap-1.5">
+                <span className="px-2.5 py-1 rounded-lg bg-black/50 border border-brass/25 font-mono text-[11px] font-bold text-brass-light">
+                  ⏳ {timerSec === 180 ? "03:00" : "05:00"}
+                </span>
+                <span className="px-2.5 py-1 rounded-lg bg-black/50 border border-brass/25 font-heading text-[11px] font-semibold text-ivory/90">
+                  {masterMode === "random" ? "สุ่มจากคนในโต๊ะ" : "สลับวน"}
+                </span>
               </div>
             </div>
           </section>
 
-          {/* RIGHT COLUMN: DECK SELECTION + SETTINGS + CTA */}
-          <section
-            className={`col-setup ${
-              mobileTab !== "setup" ? "mp-hidden" : ""
-            }`}
-          >
-            <div className="setup-header-row">
-              <h2 className="setup-heading font-heading">
-                <span style={{ color: "#D9A441" }}>✦</span>
-                <span>เลือกสำรับคำศัพท์</span>
+          {/* RIGHT: DECKS & SETTINGS */}
+          <section className="desk:col-span-5 flex flex-col justify-between gap-3 rounded-2xl p-3.5 desk:p-4 border border-brass/25 bg-black/45 shadow-2xl desk:min-h-0">
+            <div className="flex items-center justify-between shrink-0">
+              <h2 className="font-heading text-sm font-bold">
+                <span className="text-brass">✦</span> เลือกสำรับคำศัพท์
               </h2>
-              <span className="setup-kicker font-mono-jb">
-                {isHost ? "5 PHYSICAL DECKS" : "HOST เป็นผู้เลือก"}
+              <span className="font-mono text-[10px] text-brass/80">
+                {isHost ? `5 DECKS (${WORD_BANK.length} คำ)` : "HOST เป็นผู้เลือก"}
               </span>
             </div>
 
-            <div className="setup-scroll">
-              {/* 5 Physical Decks Grid */}
-              <div className="decks-grid">
+            <div className="desk:flex-1 desk:min-h-0 desk:overflow-y-auto flex flex-col gap-2.5 pr-0.5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 {LOBBY_DECKS.map((deckOpt) => {
-                  const isSelected = room.deck === deckOpt.id;
+                  const sel = room.deck === deckOpt.id;
                   const count = getDeckCount(deckOpt.id);
-                  const classes = [
-                    "deck-card",
-                    deckOpt.obsidian ? "deck-card-obsidian" : "deck-card-ivory",
-                    deckOpt.featured ? "deck-featured" : "",
-                    isSelected ? "is-selected" : "",
-                  ]
-                    .filter(Boolean)
-                    .join(" ");
-
-                  if (deckOpt.featured) {
-                    return (
-                      <button
-                        key={deckOpt.id}
-                        type="button"
-                        disabled={!isHost || busyAction}
-                        onClick={() => handleSelectDeck(deckOpt.id)}
-                        aria-pressed={isSelected}
-                        className={classes}
-                      >
-                        <div className="deck-featured-row">
-                          <div className="deck-featured-left">
-                            <div className="deck-icon-featured">
-                              <LobbyDeckIcon id={deckOpt.id} />
-                            </div>
-                            <div>
-                              <div className="deck-title-row">
-                                <span className="deck-title-featured font-heading">
-                                  {deckOpt.name}
-                                </span>
-                                {isSelected && (
-                                  <span className="deck-active-stamp font-mono-jb">
-                                    ✓ เลือกอยู่
-                                  </span>
-                                )}
-                              </div>
-                              <p className="deck-desc is-featured">
-                                {deckOpt.desc}
-                              </p>
-                            </div>
-                          </div>
-                          <span className="deck-count-badge is-featured font-mono-jb">
-                            {count} ใบ
-                          </span>
-                        </div>
-                      </button>
-                    );
-                  }
-
+                  const base = deckOpt.obsidian
+                    ? "bg-gradient-to-br from-[#272221] via-[#1E1B1A] to-[#131010] text-ivory border-brass/40 border-b-[#0E0B0B]"
+                    : "bg-gradient-to-b from-[#F8F3EA] to-[#ECE4D6] text-ink border-ink/15 border-b-[#D5CAB8]";
+                  const selRing = sel
+                    ? deckOpt.obsidian
+                      ? "ring-2 ring-brass border-brass"
+                      : "ring-2 ring-crimson border-crimson"
+                    : "";
                   return (
                     <button
                       key={deckOpt.id}
                       type="button"
                       disabled={!isHost || busyAction}
                       onClick={() => handleSelectDeck(deckOpt.id)}
-                      aria-pressed={isSelected}
-                      className={classes}
+                      aria-pressed={sel}
+                      className={`text-left rounded-xl p-3 border border-b-4 flex flex-col justify-between gap-1.5 transition disabled:cursor-default ${
+                        deckOpt.featured ? "sm:col-span-2" : ""
+                      } ${base} ${selRing}`}
                     >
-                      <div className="deck-top-row">
-                        <div
-                          className={`deck-icon-box ${
-                            deckOpt.obsidian ? "is-obsidian" : ""
-                          }`}
-                        >
-                          <LobbyDeckIcon id={deckOpt.id} />
-                        </div>
-                        <div className="deck-badges-right">
-                          {isSelected && (
+                      <div className="flex items-center justify-between gap-1.5">
+                        <span className="font-heading font-bold text-sm">
+                          {deckOpt.name}
+                        </span>
+                        <div className="flex items-center gap-1 shrink-0">
+                          {sel && (
                             <span
-                              className={`deck-active-stamp font-mono-jb ${
-                                deckOpt.obsidian ? "is-obsidian" : ""
+                              className={`px-1.5 py-0.5 rounded font-mono text-[10px] font-bold border ${
+                                deckOpt.obsidian
+                                  ? "bg-brass/20 text-brass-light border-brass/65"
+                                  : "bg-crimson/10 text-crimson border-crimson/70"
                               }`}
                             >
-                              ✓ เลือกอยู่
+                              ✓
                             </span>
                           )}
                           <span
-                            className={`deck-count-badge font-mono-jb ${
-                              deckOpt.obsidian ? "is-obsidian" : ""
+                            className={`px-1.5 py-0.5 rounded font-mono text-[10px] font-bold ${
+                              deckOpt.obsidian
+                                ? "bg-crimson/85 text-ivory border border-brass/50"
+                                : "bg-ink text-ivory"
                             }`}
                           >
                             {count} ใบ
                           </span>
                         </div>
                       </div>
-                      <div>
-                        <span className="deck-title-std font-heading">
-                          {deckOpt.name}
-                        </span>
-                        <p
-                          className={`deck-desc ${
-                            deckOpt.obsidian ? "is-obsidian" : ""
-                          }`}
-                        >
-                          {deckOpt.desc}
-                        </p>
-                      </div>
+                      <p className="text-[11px] opacity-80 leading-snug">
+                        {deckOpt.desc}
+                      </p>
                     </button>
                   );
                 })}
               </div>
 
-              {/* Settings Panel */}
-              <div className="settings-panel">
-                <div className="setting-row">
-                  <span className="setting-row-label">
-                    <span style={{ color: "#D9A441" }}>⏳</span> เวลาทาย:
+              {/* SETTINGS PANEL */}
+              <div className="rounded-xl bg-black/40 border border-brass/25 p-3 flex flex-col gap-2.5 shrink-0">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <span className="text-xs font-semibold text-ivory/90">
+                    ⏳ เวลาทาย (Phase 1):
                   </span>
-                  <div className="setting-pills-group">
+                  <div className="flex items-center gap-1 bg-black/50 p-1 rounded-lg border border-brass/20">
                     <button
                       type="button"
                       disabled={!isHost || busyAction}
                       onClick={() => handleSelectTimer(300)}
-                      className={`setting-pill font-mono-jb ${
-                        timerSec === 300 ? "is-active" : ""
+                      className={`min-h-[36px] px-3 rounded-md font-mono text-xs font-bold transition ${
+                        timerSec === 300
+                          ? "bg-ivory text-ink shadow"
+                          : "text-ivory/65"
                       }`}
                     >
                       05:00
@@ -1076,8 +757,10 @@ export function LobbyTabletop({
                       type="button"
                       disabled={!isHost || busyAction}
                       onClick={() => handleSelectTimer(180)}
-                      className={`setting-pill font-mono-jb ${
-                        timerSec === 180 ? "is-active" : ""
+                      className={`min-h-[36px] px-3 rounded-md font-mono text-xs font-bold transition ${
+                        timerSec === 180
+                          ? "bg-ivory text-ink shadow"
+                          : "text-ivory/65"
                       }`}
                     >
                       03:00
@@ -1085,117 +768,122 @@ export function LobbyTabletop({
                   </div>
                 </div>
 
-                <div className="setting-row">
-                  <span className="setting-row-label">
-                    <span style={{ color: "#D9A441" }}>👑</span> Master:
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <span className="text-xs font-semibold text-ivory/90">
+                    👑 การสลับ Master:
                   </span>
-                  <div className="setting-pills-group">
-                    <button
-                      type="button"
-                      disabled={!isHost || busyAction}
-                      onClick={() => handleSelectMasterMode("random")}
-                      className={`setting-pill ${
-                        masterMode === "random" ? "is-active" : ""
-                      }`}
-                    >
-                      สุ่มจากคนในโต๊ะ
-                    </button>
+                  <div className="flex items-center gap-1 bg-black/50 p-1 rounded-lg border border-brass/20">
                     <button
                       type="button"
                       disabled={!isHost || busyAction}
                       onClick={() => handleSelectMasterMode("rotate")}
-                      className={`setting-pill ${
-                        masterMode === "rotate" ? "is-active" : ""
+                      className={`min-h-[36px] px-3 rounded-md font-heading text-xs font-bold transition ${
+                        masterMode === "rotate"
+                          ? "bg-ivory text-ink shadow"
+                          : "text-ivory/65"
                       }`}
                     >
                       สลับวน
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!isHost || busyAction}
+                      onClick={() => handleSelectMasterMode("random")}
+                      className={`min-h-[36px] px-3 rounded-md font-heading text-xs font-bold transition ${
+                        masterMode === "random"
+                          ? "bg-ivory text-ink shadow"
+                          : "text-ivory/65"
+                      }`}
+                    >
+                      สุ่มจากคนในโต๊ะ
                     </button>
                   </div>
                 </div>
               </div>
             </div>
 
-            {/* Primary 3D Tabletop CTA Button (PC / Tablet / Mobile Landscape) */}
-            <div className="desktop-cta-wrap">{renderCtaButton()}</div>
+            {/* DESKTOP INLINE CTA */}
+            <div className="hidden desk:block shrink-0">{renderCtaButton(false)}</div>
           </section>
         </div>
       </div>
 
-      {/* ====================================================================
-           MOBILE PORTRAIT ONLY: STICKY THUMB-ZONE BOTTOM TRAY
-           ==================================================================== */}
-      <footer className="mp-only mp-sticky-tray">{renderCtaButton()}</footer>
+      {/* MOBILE STICKY BOTTOM CTA DOCK */}
+      <div className="desk:hidden fixed bottom-0 left-0 right-0 z-30 bg-[#14070A]/95 border-t border-brass/35 px-3.5 pt-2.5 pb-safe shadow-[0_-10px_24px_rgba(0,0,0,0.65)]">
+        {renderCtaButton(true)}
+      </div>
 
-      {/* ====================================================================
-           SHARE ROOM MODAL (URL + SCANNABLE QR CODE)
-           ==================================================================== */}
+      {/* SHARE ROOM MODAL */}
       {shareModalOpen && (
         <div
-          className="share-modal-backdrop"
           role="dialog"
           aria-modal="true"
           aria-label="แชร์ลิงก์และ QR Code ห้องเกม"
           onClick={(e) => {
             if (e.target === e.currentTarget) setShareModalOpen(false);
           }}
+          className="fixed inset-0 z-[80] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
         >
-          <div className="share-modal-card">
-            <div className="share-modal-head">
+          <div className="w-full max-w-sm rounded-2xl bg-gradient-to-b from-[#F8F3EA] to-[#ECE2D0] text-ink border-2 border-brass shadow-2xl p-5 flex flex-col gap-3.5">
+            <div className="flex items-start justify-between gap-3 pb-2.5 border-b border-dashed border-ink/20">
               <div>
-                <span className="share-modal-kicker font-mono-jb">
+                <span className="block font-mono text-[10px] font-bold tracking-wider text-[#966C20]">
                   INVITE PLAYERS • ROOM {room.code}
                 </span>
-                <h3 className="share-modal-title font-heading">
+                <h3 className="font-heading text-lg font-bold text-ink">
                   เชิญเพื่อนเข้าร่วมโต๊ะ
                 </h3>
               </div>
               <button
                 type="button"
                 onClick={() => setShareModalOpen(false)}
-                className="share-modal-close"
                 aria-label="ปิดหน้าต่างแชร์"
+                className="min-w-[40px] min-h-[40px] rounded-full bg-ink/10 hover:bg-crimson/15 font-bold text-sm"
               >
                 ✕
               </button>
             </div>
 
-            <div className="share-qr-box">
+            <div className="flex flex-col items-center gap-2 p-3.5 rounded-xl bg-ivory-light border border-brass/55">
               {qrDataUrl ? (
                 <img
                   src={qrDataUrl}
                   alt={`QR Code สำหรับเข้าห้อง ${room.code}`}
-                  className="share-qr-img"
+                  className="w-44 h-44 rounded-lg border border-ink/10"
                 />
               ) : (
-                <div className="share-qr-loading font-mono-jb">
+                <div className="w-44 h-44 flex items-center justify-center font-mono text-xs text-ink-soft">
                   กำลังสร้าง QR...
                 </div>
               )}
-              <div className="share-room-code-pill font-mono-jb">
+              <div className="px-3 py-1 rounded-full bg-[#230E12] text-brass-light font-mono text-xs tracking-wider">
                 รหัสห้อง: <strong>{room.code}</strong>
               </div>
-              <span className="share-qr-hint">
+              <span className="text-xs text-ink-soft text-center">
                 สแกน QR Code ด้วยกล้องมือถือเพื่อเข้าห้องทันที
               </span>
             </div>
 
-            <div className="share-url-wrap">
-              <label className="share-url-label font-mono-jb" htmlFor="shareRoomUrlInput">
+            <div className="flex flex-col gap-1.5">
+              <label
+                htmlFor="shareRoomUrlInput"
+                className="font-mono text-[10px] font-bold text-ink-soft"
+              >
                 ลิงก์เชิญเข้าห้อง (URL)
               </label>
-              <div className="share-url-row">
+              <div className="flex gap-1.5">
                 <input
                   id="shareRoomUrlInput"
                   type="text"
                   readOnly
                   value={inviteUrl}
                   onFocus={(e) => e.currentTarget.select()}
-                  className="share-url-input font-mono-jb"
+                  className="flex-1 min-w-0 px-2.5 py-2 rounded-lg border border-ink/20 bg-white text-ink font-mono text-xs"
                 />
                 <button
                   type="button"
                   onClick={() => copyInviteLink(true)}
-                  className={`share-copy-btn ${modalCopied ? "is-copied" : ""}`}
+                  className="px-3 rounded-lg bg-[#230E12] text-brass-light font-heading text-xs font-bold shrink-0"
                 >
                   {modalCopied ? "✓ คัดลอกแล้ว" : "📋 คัดลอก"}
                 </button>
@@ -1206,7 +894,7 @@ export function LobbyTabletop({
               <button
                 type="button"
                 onClick={() => void handleNativeShare()}
-                className="share-native-btn font-heading"
+                className="w-full min-h-[46px] rounded-xl bg-crimson text-ivory font-heading text-sm font-bold flex items-center justify-center gap-2 shadow"
               >
                 <span>📤</span>
                 <span>แชร์ลิงก์ผ่านแอปอื่น</span>
@@ -1215,6 +903,9 @@ export function LobbyTabletop({
           </div>
         </div>
       )}
-    </main>
+
+      <RulesModal open={rulesOpen} onClose={() => setRulesOpen(false)} />
+      <LandscapeGuard />
+    </div>
   );
 }

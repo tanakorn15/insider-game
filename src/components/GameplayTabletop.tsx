@@ -2,19 +2,21 @@
 
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { useRouter } from "next/navigation";
-import { DECK_LABELS, WORD_BANK } from "@/data/words";
+import { DECK_LABELS } from "@/data/words";
 import {
   getEligibleKickVoterIds,
   getKickMajorityCount,
   validateKickTarget,
 } from "@/lib/roomRules";
-import { playTactileSound } from "@/lib/sound";
+import { playTactileSound, vibrate } from "@/lib/sound";
+import { LandscapeGuard } from "@/components/LandscapeGuard";
+import { RulesModal } from "@/components/RulesModal";
+import { SoftSpotlight, type SpotlightStep } from "@/components/SoftSpotlight";
 import type {
   AnswerType,
   PublicRoomState,
   SecretRevealResponse,
 } from "@/lib/types";
-import "@/app/room/[code]/gameplay.css";
 
 interface GameplayTabletopProps {
   room: PublicRoomState;
@@ -26,17 +28,20 @@ interface GameplayTabletopProps {
   isHost: boolean;
   busyAction: boolean;
   soundEnabled: boolean;
+  trainingEnabled: boolean;
   pickingGuesser: boolean;
   depressedKey: string | null;
   privateMemos: Record<string, "suspect" | "cleared">;
   error: string | null;
   onToggleSound: () => void;
+  onToggleTraining: () => void;
+  onDisableTraining: () => void;
   onCycleMemo: (playerId: string) => void;
   onSetPickingGuesser: (val: boolean) => void;
   onAction: (action: string, extra?: Record<string, unknown>) => void;
 }
 
-const RING_CIRCUMFERENCE = 2 * Math.PI * 65; // ~408.4
+const RING_CIRC = 2 * Math.PI * 65;
 
 function formatMMSS(sec: number): string {
   const s = Math.max(0, Math.floor(sec));
@@ -49,10 +54,10 @@ function getArcTransform(idx: number, total: number): { y: number; rot: number }
   if (total <= 1) return { y: 0, rot: 0 };
   const mid = (total - 1) / 2;
   const dist = idx - mid;
-  const norm = mid > 0 ? dist / mid : 0; // -1 .. +1
+  const norm = mid > 0 ? dist / mid : 0;
   return {
-    y: Math.round(norm * norm * 14),
-    rot: Number((norm * 3).toFixed(2)),
+    y: Math.round(norm * norm * 12),
+    rot: Number((norm * 2.8).toFixed(2)),
   };
 }
 
@@ -66,47 +71,60 @@ export function GameplayTabletop({
   isHost,
   busyAction,
   soundEnabled,
+  trainingEnabled,
   pickingGuesser,
   depressedKey,
   privateMemos,
   error,
   onToggleSound,
+  onToggleTraining,
+  onDisableTraining,
   onCycleMemo,
   onSetPickingGuesser,
   onAction,
 }: GameplayTabletopProps) {
   const router = useRouter();
-  const [isCardFlipped, setIsCardFlipped] = useState(false);
-  const [hasPeekedRole, setHasPeekedRole] = useState(false);
-  const [roleCardShaking, setRoleCardShaking] = useState(false);
-  const [roleToast, setRoleToast] = useState<string | null>(null);
-  const roleToastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const [lockShaking, setLockShaking] = useState(false);
-  const [drawerOpen, setDrawerOpen] = useState(false);
-  const [hourglassFlipped, setHourglassFlipped] = useState(true);
-  const [circledClues, setCircledClues] = useState<Record<number, boolean>>({});
-  const [pickingKickTarget, setPickingKickTarget] = useState(false);
 
-  // Vote 1 & Vote 2 local pre-confirm selections
-  const [v1Choice, setV1Choice] = useState<"suspect" | "clear" | null>(null);
-  const [v2TargetId, setV2TargetId] = useState<string | null>(null);
+  // Hold-to-Peek & Card Animations
+  const [holdingPeek, setHoldingPeek] = useState(false);
+  const [hasPeekedRole, setHasPeekedRole] = useState(false);
+  const [lockShaking, setLockShaking] = useState(false);
+  const [roleCardShaking, setRoleCardShaking] = useState(false);
   const [verdictRevealed, setVerdictRevealed] = useState(false);
 
+  // Tabletop & Modals
+  const [hourglassFlipped, setHourglassFlipped] = useState(true);
+  const [circledClues, setCircledClues] = useState<Record<number, boolean>>({});
+  const [evidenceSheetOpen, setEvidenceSheetOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [rulesOpen, setRulesOpen] = useState(false);
+  const [confirmExitOpen, setConfirmExitOpen] = useState(false);
+  const [pickingKickTarget, setPickingKickTarget] = useState(false);
+  const [toastText, setToastText] = useState<string | null>(null);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Vote pre-confirm selections
+  const [v1Choice, setV1Choice] = useState<"suspect" | "clear" | null>(null);
+  const [v2TargetId, setV2TargetId] = useState<string | null>(null);
+
+  // Floating Stamp Feedback
   const [floatingStamp, setFloatingStamp] = useState<{
     key: number;
     ans: AnswerType;
   } | null>(null);
-  const [animateNewestRow, setAnimateNewestRow] = useState(false);
+
+  // Soft Spotlight Training state
+  const [coachStep, setCoachStep] = useState(0);
+  const [coachDismissedPhase, setCoachDismissedPhase] = useState(false);
+  const [coachCompletedRound, setCoachCompletedRound] = useState(false);
+  const [isDesktopViewport, setIsDesktopViewport] = useState(true);
 
   const prevSignalNumRef = useRef<number>(room.lastSignal?.num ?? 0);
   const prevStatusRef = useRef(room.status);
+  const criticalHapticRef = useRef(false);
 
   const caseStr = String(room.caseNumber).padStart(3, "0");
   const deckMeta = DECK_LABELS[room.deck];
-  const deckCount =
-    room.deck === "all"
-      ? WORD_BANK.length
-      : WORD_BANK.filter((w) => w.deck === room.deck).length;
 
   const isRoleReveal = room.status === "roleReveal";
   const isPhase1 = room.status === "phase1";
@@ -116,18 +134,40 @@ export function GameplayTabletop({
   const isVerdict = room.status === "verdict" || room.status === "timeout";
 
   const role = secret?.role ?? "commoner";
-  const canPeekCard = role === "master" || role === "insider";
+  const canPeekWord = role === "master" || role === "insider";
+
+  function showToast(msg: string) {
+    setToastText(msg);
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = setTimeout(() => setToastText(null), 2200);
+  }
+
+  useEffect(() => {
+    const updateVp = () => setIsDesktopViewport(window.innerWidth >= 900);
+    updateVp();
+    window.addEventListener("resize", updateVp);
+    return () => {
+      window.removeEventListener("resize", updateVp);
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    };
+  }, []);
 
   // Reset per-phase local states & trigger dramatic verdict flip
   useEffect(() => {
-    setIsCardFlipped(false);
+    setHoldingPeek(false);
+    setCoachStep(0);
+    setCoachDismissedPhase(false);
+    setEvidenceSheetOpen(false);
+    setMenuOpen(false);
+    criticalHapticRef.current = false;
+
     if (room.status === "roleReveal") {
       setHasPeekedRole(false);
-      setRoleToast(null);
       setCircledClues({});
       setV1Choice(null);
       setV2TargetId(null);
       setVerdictRevealed(false);
+      setCoachCompletedRound(false);
     } else if (room.status === "phase1") {
       setCircledClues({});
       setV1Choice(null);
@@ -141,26 +181,18 @@ export function GameplayTabletop({
     } else if (room.status === "voteB") {
       setV2TargetId(null);
     } else if (room.status === "verdict" || room.status === "timeout") {
+      if (trainingEnabled) setCoachCompletedRound(true);
       setVerdictRevealed(false);
-      const t = setTimeout(() => setVerdictRevealed(true), 140);
+      const t = setTimeout(() => setVerdictRevealed(true), 160);
       return () => clearTimeout(t);
     }
-  }, [room.caseNumber, room.skipUsed, room.status]);
+  }, [room.caseNumber, room.skipUsed, room.status, trainingEnabled]);
 
   useEffect(() => {
-    return () => {
-      if (roleToastTimerRef.current) clearTimeout(roleToastTimerRef.current);
-    };
-  }, []);
-
-  // Reset tie-break local target when entering tieCandidates
-  useEffect(() => {
-    if (room.tieCandidates) {
-      setV2TargetId(null);
-    }
+    if (room.tieCandidates) setV2TargetId(null);
   }, [room.tieCandidates]);
 
-  // Trigger floating stamp & clipboard stamp slam when new signal arrives
+  // Floating stamp + advance training step when Master stamps
   useEffect(() => {
     const latest = room.lastSignal;
     if (!latest) {
@@ -169,31 +201,32 @@ export function GameplayTabletop({
     }
     if (latest.num > prevSignalNumRef.current && room.status === "phase1") {
       setFloatingStamp({ key: latest.num, ans: latest.answer });
-      setAnimateNewestRow(true);
-      const t1 = setTimeout(() => setFloatingStamp(null), 980);
-      const t2 = setTimeout(() => setAnimateNewestRow(false), 450);
+      if (trainingEnabled && !coachDismissedPhase && coachStep <= 1 && isMaster) {
+        setCoachStep(2);
+      }
+      const t1 = setTimeout(() => setFloatingStamp(null), 920);
       prevSignalNumRef.current = latest.num;
-      return () => {
-        clearTimeout(t1);
-        clearTimeout(t2);
-      };
+      return () => clearTimeout(t1);
     }
     prevSignalNumRef.current = latest.num;
-  }, [room.lastSignal, room.status]);
+  }, [room.lastSignal, room.status, trainingEnabled, coachDismissedPhase, coachStep, isMaster]);
 
-  // Sound cues on phase transitions
+  // Sound & haptic cues on phase transitions
   useEffect(() => {
     if (prevStatusRef.current === "roleReveal" && room.status === "phase1") {
       playTactileSound("chime", soundEnabled);
+      vibrate(20);
     }
     if (prevStatusRef.current === "phase1" && room.status === "phase2") {
       playTactileSound("chime", soundEnabled);
+      vibrate([20, 40, 20]);
     }
     if (
       prevStatusRef.current !== room.status &&
       (room.status === "verdict" || room.status === "timeout")
     ) {
       playTactileSound("reveal", soundEnabled);
+      vibrate([25, 40, 25]);
     }
     prevStatusRef.current = room.status;
   }, [room.status, soundEnabled]);
@@ -204,7 +237,8 @@ export function GameplayTabletop({
     isPhase1 || isPhase2
       ? Math.max(0, Math.min(1, remainingSec / totalSec))
       : 0;
-  const dashOffset = RING_CIRCUMFERENCE * (1 - progressRatio);
+  const dashOffset = RING_CIRC * (1 - progressRatio);
+  const pct = Math.round(progressRatio * 100);
 
   const isPhase2Paused = isPhase2 && room.phase2PausedAt != null;
   const isCritical =
@@ -213,20 +247,16 @@ export function GameplayTabletop({
   const isTimerPaused =
     (!isPhase1 && !isPhase2) || isPhase2Paused || remainingSec <= 0;
 
-  const timerSubLabel = isPhase1
-    ? isCritical
-      ? "เวลาใกล้หมดแล้ว!"
-      : "กำลังสืบหาคำลับ"
-    : isPhase2
-    ? isPhase2Paused
-      ? "พักเวลาสอบสวนชั่วคราว"
-      : isCritical
-      ? "ใกล้หมดเวลาสอบสวนแล้ว!"
-      : "เวลาจับผิด (เท่าเวลาที่ใช้ทาย)"
-    : "ลงคะแนนตัดสิน";
+  // One-shot haptic alert when entering critical time
+  useEffect(() => {
+    if (isCritical && !criticalHapticRef.current) {
+      criticalHapticRef.current = true;
+      vibrate([30, 50, 30]);
+    }
+  }, [isCritical]);
 
-  const phasePillLabel = isRoleReveal
-    ? "เตรียมตัว // เปิดไพ่บทบาท"
+  const phaseLabel = isRoleReveal
+    ? "เปิดไพ่บทบาท"
     : isPhase1
     ? "ช่วงที่ 1 // สืบหาคำลับ"
     : isPhase2
@@ -235,86 +265,23 @@ export function GameplayTabletop({
     ? "โหวต 1 // ตัดสินผู้ทายถูก"
     : isVoteB
     ? "โหวต 2 // ชี้ตัว INSIDER"
-    : "VERDICT // เปิดไพ่เฉลยคดี";
+    : "VERDICT // เฉลยคดี";
 
   const phasePillTone =
     isRoleReveal || isVerdict
-      ? "is-brass"
+      ? "bg-brass/25 border-brass text-brass-light"
       : isPhase2 || isVoteA || isVoteB
-      ? "is-crimson"
-      : "";
+      ? "bg-crimson/30 border-crimson/75 text-brass-light"
+      : "bg-black/45 border-brass/35 text-brass-light";
 
   const roleReadyIds = room.roleReadyIds ?? [];
   const isSelfRoleReady = roleReadyIds.includes(currentPlayerId);
-
-  const revealMeta =
-    role === "master"
-      ? {
-          en: "MASTER",
-          th: "ผู้กุมคำลับ",
-          themeClass: "theme-master",
-          wordSlipClass: "is-master",
-          badgeText: "ROLE: MASTER • ผู้คุมเกม",
-          heading: "คุณคือ MASTER (ผู้กุมคำลับ)",
-          mission:
-            "คุณรู้คำลับประจำรอบ ตอบคำถามของเพื่อนได้แค่ “ใช่ / ไม่ใช่ / ไม่รู้” และคอยจับตาดูว่าใครคือไส้ศึก!",
-          wordLabel: "คำลับประจำรอบ",
-          wordValue: secret?.word ?? "...",
-        }
-      : role === "insider"
-      ? {
-          en: "INSIDER",
-          th: "ไส้ศึกแฝงตัว",
-          themeClass: "theme-insider",
-          wordSlipClass: "is-insider",
-          badgeText: "ROLE: INSIDER • ความลับสูงสุด",
-          heading: "คุณคือ INSIDER (ไส้ศึกแฝงตัว)",
-          mission:
-            "คุณแอบรู้คำลับ! จงช่วยชี้นำให้เพื่อนทายคำลับให้ทันเวลา โดยทำตัวให้เนียนที่สุดอย่าให้ถูกจับได้",
-          wordLabel: "คำลับที่คุณแอบรู้",
-          wordValue: secret?.word ?? "...",
-        }
-      : {
-          en: "COMMONER",
-          th: "ชาวบ้านผู้สืบสวน",
-          themeClass: "theme-commoner",
-          wordSlipClass: "",
-          badgeText: "ROLE: COMMONER • ทีมสืบสวน",
-          heading: "คุณคือ COMMONER (ชาวบ้าน)",
-          mission:
-            "ช่วยกันถามคำถาม Master เพื่อทายคำลับให้ทันเวลา แล้วร่วมกันจับผิดว่าใครแอบรู้คำลับอยู่ก่อนแล้ว!",
-          wordLabel: "คำลับประจำรอบ",
-          wordValue: "??? (ยังไม่รู้)",
-        };
-
-  function showRoleToast(msg: string) {
-    setRoleToast(msg);
-    if (roleToastTimerRef.current) clearTimeout(roleToastTimerRef.current);
-    roleToastTimerRef.current = setTimeout(() => setRoleToast(null), 1800);
-  }
-
-  function handleRoleRevealFlip() {
-    setIsCardFlipped((prev) => {
-      const next = !prev;
-      if (next) setHasPeekedRole(true);
-      return next;
-    });
-    playTactileSound("flip", soundEnabled);
-  }
-
-  function handleConfirmRoleReady() {
-    if (busyAction || isSelfRoleReady) return;
-    if (!hasPeekedRole) {
-      setRoleCardShaking(false);
-      requestAnimationFrame(() => setRoleCardShaking(true));
-      playTactileSound("lock", soundEnabled);
-      showRoleToast("กรุณาเปิดดูไพ่บทบาทก่อนกดพร้อม!");
-      return;
-    }
-    setIsCardFlipped(false);
-    playTactileSound("stamp", soundEnabled);
-    onAction("confirm_role_ready");
-  }
+  const readyToVoteIds = room.readyToVoteIds ?? [];
+  const isSelfReadyVote = readyToVoteIds.includes(currentPlayerId);
+  const nonMasterCount = Math.max(
+    1,
+    room.players.filter((p) => !p.isBot && p.id !== room.masterId).length
+  );
 
   const pingActive = Boolean(
     room.pingedPlayerId && nowMs < room.pingExpiresAt
@@ -322,13 +289,6 @@ export function GameplayTabletop({
   const isSelfRaisingHand =
     pingActive && room.pingedPlayerId === currentPlayerId;
   const reversedSignals = [...room.signals].reverse();
-
-  const readyToVoteIds = room.readyToVoteIds ?? [];
-  const isSelfReadyVote = readyToVoteIds.includes(currentPlayerId);
-  const nonMasterCount = Math.max(
-    1,
-    room.players.filter((p) => !p.isBot && p.id !== room.masterId).length
-  );
 
   const activeKickVote =
     room.kickVote && nowMs < room.kickVote.expiresAt ? room.kickVote : null;
@@ -372,56 +332,96 @@ export function GameplayTabletop({
   }
 
   const revealedWord = room.verdict?.word ?? secret?.word ?? "—";
-  const revealedCat = room.verdict?.category ?? secret?.category ?? "";
-
   const hasVotedA = room.voteASubmittedIds.includes(currentPlayerId);
   const hasVotedB = room.voteBSubmittedIds.includes(currentPlayerId);
 
-  // Vote 2 candidate list
   const vote2Candidates = room.tieCandidates
     ? room.players.filter((p) => room.tieCandidates?.includes(p.id))
     : room.players.filter(
         (p) => p.id !== room.masterId && p.id !== room.guesserId
       );
-
   const selectedV2Candidate = vote2Candidates.find((p) => p.id === v2TargetId);
   const canPickV2 =
     isVoteB &&
-    (room.tieCandidates
-      ? currentPlayerId === room.guesserId
-      : !hasVotedB);
+    (room.tieCandidates ? currentPlayerId === room.guesserId : !hasVotedB);
 
-  function handleSecretCardToggle() {
-    if (!canPeekCard) {
+  function finishTrainingAutoDisable() {
+    if (coachCompletedRound && trainingEnabled) {
+      setCoachCompletedRound(false);
+      onDisableTraining();
+      showToast("จบการฝึกสอนแล้ว! เปิดใหม่ได้ตลอดที่หน้า Lobby/เมนู");
+    }
+  }
+
+  // Hold-to-Peek handlers
+  function startHoldPeek(mode: "role" | "secret", e?: React.PointerEvent) {
+    if (mode === "secret" && !canPeekWord) {
       setLockShaking(false);
       requestAnimationFrame(() => setLockShaking(true));
       playTactileSound("lock", soundEnabled);
+      vibrate([25, 25, 25]);
+      showToast("🔒 ชาวบ้านไม่สามารถเปิดดูคำลับได้");
       return;
     }
-    setIsCardFlipped((prev) => !prev);
+    if (e) {
+      try {
+        (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+      } catch {
+        // Ignore capture failures
+      }
+    }
+    setHoldingPeek(true);
+    if (mode === "role" && !hasPeekedRole) {
+      setHasPeekedRole(true);
+    }
     playTactileSound("flip", soundEnabled);
+    vibrate(10);
+  }
+
+  function endHoldPeek(mode: "role" | "secret") {
+    if (!holdingPeek) return;
+    setHoldingPeek(false);
+    if (mode === "role" && trainingEnabled) {
+      setCoachDismissedPhase(false);
+    }
+  }
+
+  function handleConfirmRoleReady() {
+    if (busyAction || isSelfRoleReady) return;
+    if (!hasPeekedRole) {
+      setRoleCardShaking(false);
+      requestAnimationFrame(() => setRoleCardShaking(true));
+      playTactileSound("lock", soundEnabled);
+      vibrate([30, 30, 30]);
+      showToast("กรุณากดค้างที่ไพ่เพื่อแง้มดูบทบาทก่อน!");
+      return;
+    }
+    setHoldingPeek(false);
+    playTactileSound("stamp", soundEnabled);
+    vibrate(18);
+    onAction("confirm_role_ready");
   }
 
   function handleToggleClueCircle(num: number) {
     setCircledClues((prev) => ({ ...prev, [num]: !prev[num] }));
     playTactileSound("scratch", soundEnabled);
-  }
-
-  function handleFlipHourglassVisual() {
-    if (!isPhase2) return;
-    setHourglassFlipped((prev) => !prev);
-    playTactileSound("flip", soundEnabled);
+    vibrate(10);
+    if (trainingEnabled && !coachDismissedPhase && isPhase2 && coachStep <= 1 && !evidenceSheetOpen) {
+      setCoachStep(2);
+    }
   }
 
   function handleConfirmVoteA() {
     if (!v1Choice || hasVotedA || busyAction) return;
     playTactileSound("stamp", soundEnabled);
+    vibrate(18);
     onAction("vote_a", { suspect: v1Choice === "suspect" });
   }
 
   function handleConfirmVoteB() {
     if (!v2TargetId || !canPickV2 || busyAction) return;
     playTactileSound("stamp", soundEnabled);
+    vibrate(18);
     if (room.tieCandidates) {
       onAction("tie_break", { targetId: v2TargetId });
     } else {
@@ -429,22 +429,238 @@ export function GameplayTabletop({
     }
   }
 
-  function renderStampBadge(answer: AnswerType, animate: boolean) {
-    const animCls = animate ? "animate-stamp-slam" : "";
+  function handleRequestExit() {
+    setMenuOpen(false);
+    if (isVerdict) {
+      finishTrainingAutoDisable();
+      playTactileSound("flip", soundEnabled);
+      if (isHost) onAction("return_lobby");
+      else router.push("/");
+      return;
+    }
+    playTactileSound("card", soundEnabled);
+    setConfirmExitOpen(true);
+  }
+
+  // ==================== SOFT SPOTLIGHT STEP RESOLVER ====================
+  function resolveSpotlightStep(): SpotlightStep | null {
+    if (!trainingEnabled || coachDismissedPhase) return null;
+    if (
+      rulesOpen ||
+      pickingGuesser ||
+      menuOpen ||
+      confirmExitOpen ||
+      evidenceSheetOpen ||
+      pickingKickTarget
+    ) {
+      return null;
+    }
+
+    if (isRoleReveal) {
+      if (isSelfRoleReady) return null;
+      if (!hasPeekedRole) {
+        return {
+          key: "roleReveal:0",
+          selector: '[data-coach-target="role-card"]',
+          badge: "ฝึกสอน 1/2",
+          title: "กดค้างเพื่อแง้มดูบทบาท",
+          desc: "กดค้างที่ไพ่เพื่อดูว่าเป็น Master, Insider หรือชาวบ้าน (ปล่อยมือไพ่จะคว่ำทันที)",
+          hasNext: false,
+        };
+      }
+      const mission1Line =
+        role === "master"
+          ? "คุณคือ 👑 Master: รู้คำลับ รอตอบ ใช่/ไม่ใช่/ไม่รู้"
+          : role === "insider"
+          ? "คุณคือ 👁️ Insider: แอบรู้คำลับ เนียนใบ้ให้เพื่อนทายถูก"
+          : "คุณคือ 🔍 ชาวบ้าน: ช่วยกันถามหาคำลับและจับผิดไส้ศึก";
+      return {
+        key: "roleReveal:1",
+        selector: '[data-coach-target="role-ready"]',
+        badge: "ฝึกสอน 2/2",
+        title: mission1Line,
+        desc: "กดปุ่มนี้เพื่อยืนยันพร้อมเริ่มเกม",
+        hasNext: false,
+      };
+    }
+
+    if (isPhase1) {
+      if (coachStep === 0) {
+        const desc =
+          role === "master"
+            ? "กดค้างที่ไพ่เพื่อแง้มดูคำลับ (เปลี่ยนคำได้ 1 ครั้งก่อนเริ่มถาม)"
+            : role === "insider"
+            ? "คุณแอบรู้คำลับแล้ว! กดค้างดูได้หากลืม และเนียนช่วยเพื่อนใบ้"
+            : "คำลับถูกล็อกไว้สำหรับชาวบ้าน ช่วยกันถามคำถาม Master เพื่อทายให้ถูก";
+        return {
+          key: "phase1:0",
+          selector: '[data-coach-target="secret-card"]',
+          badge: isMaster ? "ฝึกสอน 1/3" : "ฝึกสอน 1/2",
+          title: "ไพ่คำลับ (Hold-to-Peek)",
+          desc,
+          hasNext: true,
+        };
+      }
+      if (isMaster) {
+        if (coachStep === 1) {
+          return {
+            key: "phase1:1",
+            selector: '[data-coach-target="answer-tiles"]',
+            badge: "ฝึกสอน 2/3",
+            title: "กดปั๊มตอบคำถามเพื่อน",
+            desc: "กดปั๊มตอบเพื่อน (ใช่ / ไม่ใช่ / ไม่รู้) เพื่อบันทึกลงสมุดสืบสวน",
+            hasNext: true,
+          };
+        }
+        return {
+          key: "phase1:2",
+          selector: '[data-coach-target="word-found"]',
+          badge: "ฝึกสอน 3/3",
+          title: "มีคนทายคำลับถูกแล้ว!",
+          desc: "เมื่อมีคนพูดคำลับถูกในวง กดปุ่มนี้เพื่อเลือกชื่อผู้ทายและพลิกนาฬิกา",
+          hasNext: false,
+        };
+      }
+      return {
+        key: "phase1:nonmaster",
+        selector: '[data-coach-target="non-master-actions"]',
+        badge: "ฝึกสอน 2/2",
+        title: "ขอจังหวะถาม & ปักหมุดเพื่อน",
+        desc: "กดปุ่มเพื่อยกมือขอจังหวะถาม หรือแตะป้ายชื่อเพื่อนด้านบนเพื่อปักหมุดน่าสงสัย",
+        hasNext: false,
+      };
+    }
+
+    if (isPhase2) {
+      if (coachStep === 0) {
+        return {
+          key: "phase2:0",
+          selector: isDesktopViewport
+            ? '[data-coach-target="timer-desktop"]'
+            : '[data-coach-target="timer-mobile"]',
+          badge: "ฝึกสอน 1/4",
+          title: "นาฬิกาพลิกกลับแล้ว!",
+          desc: "เวลาสอบสวนจับผิดจะเท่ากับเวลาที่ใช้ทายคำใน Phase 1",
+          hasNext: true,
+        };
+      }
+      if (coachStep === 1) {
+        return {
+          key: "phase2:1",
+          selector: isDesktopViewport
+            ? '[data-coach-target="evidence-desktop"]'
+            : '[data-coach-target="evidence-mobile"]',
+          badge: "ฝึกสอน 2/4",
+          title: "ตรวจบันทึกและวงจุดสงสัย",
+          desc: isDesktopViewport
+            ? "แตะแถวคำถามในบันทึกเพื่อวงจุดน่าสงสัย"
+            : "แตะแถบนี้เพื่อเปิดบันทึกสืบสวนและวงจุดน่าสงสัย",
+          hasNext: true,
+        };
+      }
+      if (coachStep === 2) {
+        return {
+          key: "phase2:2",
+          selector: '[data-coach-target="players-arc"]',
+          badge: "ฝึกสอน 3/4",
+          title: "ปักหมุดผู้ต้องสงสัย",
+          desc: "แตะป้ายชื่อผู้เล่นเพื่อปักหมุดน่าสงสัย 🔍 หรือบริสุทธิ์ ✓",
+          hasNext: true,
+        };
+      }
+      if (isMaster || isHost) {
+        return {
+          key: "phase2:3:host",
+          selector: '[data-coach-target="start-vote"]',
+          badge: "ฝึกสอน 4/4",
+          title: "พร้อมลงคะแนนโหวต",
+          desc: "คุยจับผิดเสร็จแล้ว กดปุ่มนี้เพื่อเข้าสู่โหวต 1",
+          hasNext: false,
+        };
+      }
+      return {
+        key: "phase2:3:guest",
+        selector: '[data-coach-target="ready-vote"]',
+        badge: "ฝึกสอน 4/4",
+        title: "ส่งสัญญาณพร้อมโหวต",
+        desc: "คุยจับผิดเสร็จแล้ว กดปุ่มนี้เพื่อส่งสัญญาณให้ Master/Host เปิดโหวต",
+        hasNext: false,
+      };
+    }
+
+    if (isVoteA && !hasVotedA) {
+      return {
+        key: "voteA:0",
+        selector: '[data-coach-target="v1-ballots"]',
+        badge: "ฝึกสอน • โหวต 1",
+        title: "โหวต 1: ตัดสินผู้ทายถูก",
+        desc: "สงสัยว่าผู้ทายถูกเป็น Insider หรือไม่? ถ้าเสียงส่วนใหญ่สงสัยจะเปิดไพ่เฉลยทันที",
+        hasNext: false,
+      };
+    }
+
+    if (isVoteB && canPickV2) {
+      return {
+        key: "voteB:0",
+        selector: '[data-coach-target="v2-grid"]',
+        badge: "ฝึกสอน • โหวต 2",
+        title: room.tieCandidates
+          ? "โหวตชี้ขาดกรณีคะแนนเสมอ!"
+          : "โหวต 2: ชี้ตัว INSIDER",
+        desc: room.tieCandidates
+          ? "คุณเป็นผู้ทายถูก! แตะเลือก 1 คนจากผู้ที่ได้คะแนนเท่ากันเพื่อปิดคดี"
+          : "ผู้ทายถูกรอดแล้ว! แตะเลือกผู้ต้องสงสัยที่คิดว่าเป็น Insider ตัวจริง (ห้ามโหวตตัวเอง)",
+        hasNext: false,
+      };
+    }
+
+    if (isVerdict) {
+      return {
+        key: "verdict:0",
+        selector: '[data-coach-target="verdict-card"]',
+        badge: "จบรอบฝึกสอน",
+        title: "เปิดไพ่เฉลยตัวจริงและสรุปผลโหวต",
+        desc: "จบการฝึกสอนรอบแรกแล้ว! รอบถัดไปจะปิดโหมดฝึกสอนให้อัตโนมัติ",
+        hasNext: false,
+      };
+    }
+
+    return null;
+  }
+
+  const spotlightStep = resolveSpotlightStep();
+
+  // ==================== RENDER HELPERS ====================
+  function renderStampBadge(answer: AnswerType) {
     if (answer === "yes") {
-      return <span className={`ink-stamp stamp-yes ${animCls}`}>✓ ใช่</span>;
+      return (
+        <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded font-heading text-[11px] font-bold border border-emeraldInk/75 text-emeraldInk bg-emeraldInk/10 -rotate-2">
+          ✓ ใช่
+        </span>
+      );
     }
     if (answer === "no") {
-      return <span className={`ink-stamp stamp-no ${animCls}`}>✗ ไม่ใช่</span>;
+      return (
+        <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded font-heading text-[11px] font-bold border border-red-700/75 text-red-700 bg-red-700/10 -rotate-2">
+          ✗ ไม่ใช่
+        </span>
+      );
     }
-    return <span className={`ink-stamp stamp-unknown ${animCls}`}>? ไม่รู้</span>;
+    return (
+      <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded font-heading text-[11px] font-bold border border-ink-soft/75 text-ink-soft bg-ink-soft/10 -rotate-2">
+        ? ไม่รู้
+      </span>
+    );
   }
 
   function renderNotepadRows() {
     if (reversedSignals.length === 0) {
-      return <div className="notepad-empty">ยังไม่มีสัญญาณคำตอบ</div>;
+      return (
+        <div className="py-5 text-center text-xs text-ink-soft">
+          ยังไม่มีสัญญาณคำตอบ
+        </div>
+      );
     }
-
     if (isPhase2) {
       return reversedSignals.map((sig) => {
         const isCircled = Boolean(circledClues[sig.num]);
@@ -460,60 +676,134 @@ export function GameplayTabletop({
                 handleToggleClueCircle(sig.num);
               }
             }}
-            className={`clue-row ${isCircled ? "is-circled" : ""}`}
-            title="แตะเพื่อวงจุดน่าสงสัยด้วยหมึกแดง"
+            className={`min-h-[40px] flex items-center justify-between gap-2 px-2 py-1.5 border-b border-dashed border-ink/15 text-xs cursor-pointer rounded transition ${
+              isCircled ? "bg-crimson/15 ring-1 ring-crimson/75" : "hover:bg-brass/15"
+            }`}
           >
-            <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-              <span
-                className="notepad-q font-mono-sp"
-                style={{ width: "24px" }}
-              >
+            <div className="flex items-center gap-2">
+              <span className="font-mono text-xs font-bold text-ink-soft w-7">
                 Q{sig.num}
               </span>
-              {renderStampBadge(sig.answer, false)}
+              {renderStampBadge(sig.answer)}
             </div>
-            <div
-              className="font-mono-sp"
-              style={{
-                display: "flex",
-                alignItems: "center",
-                gap: "4px",
-                fontSize: "10.5px",
-                color: "rgba(28, 25, 23, 0.65)",
-              }}
-            >
-              <span>{sig.timeStr}</span>
-              {isCircled && <span className="clue-circled-dot">●</span>}
-            </div>
+            <span className="font-mono text-[11px] text-ink/70">
+              {sig.timeStr}{" "}
+              {isCircled && <span className="text-crimson font-bold ml-1">●</span>}
+            </span>
           </div>
         );
       });
     }
-
-    return reversedSignals.map((sig, idx) => (
-      <div key={sig.num} className="notepad-row">
-        <span className="notepad-q font-mono-sp">Q{sig.num}</span>
-        {renderStampBadge(sig.answer, animateNewestRow && idx === 0)}
-        <span className="notepad-time font-mono-sp">{sig.timeStr}</span>
+    return reversedSignals.map((sig) => (
+      <div
+        key={sig.num}
+        className="flex items-center justify-between gap-2 px-1.5 py-1.5 border-b border-dashed border-ink/15 text-xs"
+      >
+        <span className="font-mono text-xs font-bold text-ink-soft">
+          Q{sig.num}
+        </span>
+        {renderStampBadge(sig.answer)}
+        <span className="font-mono text-[11px] text-ink/60">{sig.timeStr}</span>
       </div>
     ));
   }
 
+  const revealMeta =
+    role === "master"
+      ? {
+          en: "MASTER",
+          th: "ผู้กุมคำลับ",
+          icon: "👑",
+          frontCls: "bg-gradient-to-b from-[#FAF6EE] to-[#EADEC8] text-ink border-brass",
+          slipCls: "bg-[#230E12] border-brass/55 text-brass-light",
+          wLbl: "คำลับประจำรอบ",
+          wVal: secret?.word ?? "...",
+        }
+      : role === "insider"
+      ? {
+          en: "INSIDER",
+          th: "ไส้ศึกแฝงตัว",
+          icon: "👁️",
+          frontCls:
+            "bg-gradient-to-br from-[#B81D2B] via-[#630D16] to-[#1A080C] text-ivory border-brass",
+          slipCls: "bg-black/45 border-brass/55 text-brass-light",
+          wLbl: "คำลับที่คุณแอบรู้",
+          wVal: secret?.word ?? "...",
+        }
+      : {
+          en: "COMMONER",
+          th: "ชาวบ้านผู้สืบสวน",
+          icon: "🔍",
+          frontCls: "bg-gradient-to-b from-[#F8F4EC] to-[#E3DDD2] text-ink border-[#8A8177]",
+          slipCls: "bg-ink/10 border-ink/15 text-ink-soft",
+          wLbl: "คำลับประจำรอบ",
+          wVal: "??? (ยังไม่รู้)",
+        };
+
   return (
-    <main className={`gameplay-root ${isPhase2 ? "is-phase2" : ""}`}>
-      <div className="gameplay-felt-grain" aria-hidden="true" />
-
-      <div className="stage-content">
+    <div
+      className={`relative w-full h-[100dvh] table-felt text-ivory font-body flex flex-col overflow-hidden transition-shadow duration-300 ${
+        isPhase2 ? "phase2-rim" : ""
+      }`}
+    >
+      <div className="relative z-[5] w-full h-full max-w-7xl mx-auto px-3 desk:px-5 pt-safe pb-safe flex flex-col justify-between gap-2 min-h-0">
         {/* ================================================================
-             ZONE 1: ROOM METADATA & CURVED SEATED PLAYERS ARC
+             LAYER 1: TOP STRIP & BANNERS
              ================================================================ */}
-        <header className="zone-top-header">
-          <div className="room-meta-bar">
-            <span className="room-case-label font-mono-sp">
-              CASE #{caseStr} • ROOM {room.code}
-            </span>
+        <header className="shrink-0 flex flex-col gap-1.5">
+          <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-brass/20">
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="font-mono text-xs tracking-wider text-ivory/80 shrink-0">
+                #{caseStr} • {room.code}
+              </span>
+              <div
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border truncate ${phasePillTone}`}
+              >
+                <span className="w-2 h-2 rounded-full bg-current animate-pulse shrink-0" />
+                <span className="font-heading text-[11px] font-semibold truncate">
+                  {phaseLabel}
+                </span>
+              </div>
+            </div>
 
-            <div className="room-meta-right">
+            {/* Mobile Menu Trigger (< 900px) */}
+            <button
+              type="button"
+              onClick={() => {
+                playTactileSound("card", soundEnabled);
+                setMenuOpen(true);
+              }}
+              className="desk:hidden min-w-[44px] min-h-[44px] px-3 rounded-xl bg-black/45 border border-brass/35 text-xs font-heading font-bold text-ivory flex items-center justify-center gap-1.5 shrink-0"
+            >
+              ☰ เมนู
+            </button>
+
+            {/* Desktop Inline Tools (>= 900px) */}
+            <div className="hidden desk:flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                disabled={busyAction}
+                onClick={handleRequestExit}
+                className="px-3 py-1.5 rounded-full bg-black/45 border border-brass/35 text-xs font-heading font-semibold text-ivory hover:border-brass disabled:opacity-50"
+              >
+                ← {isHost && isVerdict ? "Lobby" : "ออก"}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  playTactileSound("card", soundEnabled);
+                  onToggleTraining();
+                }}
+                className={`px-3 py-1.5 rounded-full bg-black/45 border text-xs font-heading font-semibold ${
+                  trainingEnabled
+                    ? "border-brass text-brass-light"
+                    : "border-brass/30 text-ivory/55"
+                }`}
+              >
+                🎓 ฝึกสอน: {trainingEnabled ? "ON" : "OFF"}
+              </button>
+
               <button
                 type="button"
                 disabled={
@@ -525,14 +815,14 @@ export function GameplayTabletop({
                   setPickingKickTarget(true);
                   playTactileSound("flip", soundEnabled);
                 }}
-                className="gp-kick-btn font-ui"
+                className="px-3 py-1.5 rounded-full bg-crimson/15 border border-crimson/50 text-xs font-heading font-semibold text-red-200 hover:bg-crimson/25 disabled:opacity-45"
                 title={
                   kickableTargets.length === 0
                     ? "ไม่มีผู้เล่นที่สามารถโหวตเตะได้"
                     : "เสนอโหวตเตะผู้เล่น"
                 }
               >
-                {activeKickVote ? "⏳ กำลังโหวตเตะ" : "👢 โหวตเตะ"}
+                {activeKickVote ? "⏳ โหวตเตะ" : "👢 โหวตเตะ"}
               </button>
 
               <button
@@ -541,50 +831,59 @@ export function GameplayTabletop({
                   playTactileSound("flip", !soundEnabled);
                   onToggleSound();
                 }}
-                className={`gp-sfx-btn font-mono-sp ${
-                  soundEnabled ? "" : "is-muted"
+                className={`px-3 py-1.5 rounded-full bg-black/45 border border-brass/35 text-xs font-heading font-semibold ${
+                  soundEnabled ? "text-brass-light" : "text-ivory/55"
                 }`}
-                title="เปิด/ปิดเสียงเอฟเฟกต์"
               >
-                {soundEnabled ? "เสียง ON" : "เสียง OFF"}
+                {soundEnabled ? "🔊 เสียง ON" : "🔇 เสียง OFF"}
               </button>
 
-              <div className={`phase-status-pill ${phasePillTone}`}>
-                <span className="phase-pulse-dot" />
-                <span className="phase-status-text font-ui">
-                  {phasePillLabel}
-                </span>
-              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  playTactileSound("card", soundEnabled);
+                  setRulesOpen(true);
+                }}
+                className="px-3 py-1.5 rounded-full bg-black/45 border border-brass/35 text-xs font-heading font-semibold text-ivory hover:border-brass"
+              >
+                📖 กติกา
+              </button>
             </div>
           </div>
 
           {error && (
-            <div className="gp-error-banner" role="alert">
+            <div
+              role="alert"
+              className="px-3 py-1.5 rounded-lg bg-crimson/25 border border-crimson text-red-200 text-xs font-semibold text-center"
+            >
               {error}
             </div>
           )}
 
           {showSystemNotice && (
-            <div className="gp-status-banner is-notice font-ui" role="status">
-              <span>📣 {room.systemNotice}</span>
+            <div
+              role="status"
+              className="px-3 py-1.5 rounded-lg bg-brass/15 border border-brass/55 text-amber-200 text-xs font-semibold"
+            >
+              📣 {room.systemNotice}
             </div>
           )}
 
           {activeKickVote && (
             <div
-              className="gp-status-banner is-kick-vote font-ui"
               role="dialog"
               aria-label="โหวตเตะผู้เล่น"
+              className="px-3 py-2 rounded-xl bg-gradient-to-br from-red-950/90 to-[#2C0F14]/95 border border-crimson/75 text-ivory text-xs font-semibold flex flex-wrap items-center justify-between gap-2 shadow-lg"
             >
               <span>
                 🚨 <strong>{activeKickVote.initiatedByName}</strong> เสนอโหวตเตะ{" "}
                 <strong>{activeKickVote.targetName}</strong>{" "}
-                <span className="font-mono-sp" style={{ color: "#F2CB78" }}>
+                <span className="font-mono text-brass-light">
                   ({activeKickVote.yesIds.length}/{kickMajority} เสียง •{" "}
                   {kickSecLeft}s)
                 </span>
               </span>
-              <div className="gp-banner-actions">
+              <div className="flex items-center gap-2 shrink-0">
                 {canVoteKickNow ? (
                   <>
                     <button
@@ -594,7 +893,7 @@ export function GameplayTabletop({
                         playTactileSound("stamp", soundEnabled);
                         onAction("cast_kick_vote", { approve: true });
                       }}
-                      className="gp-banner-btn is-yes font-ui"
+                      className="min-h-[34px] px-3 py-1 rounded-lg bg-crimson text-ivory font-heading font-bold text-xs"
                     >
                       ✓ เห็นด้วยเตะ
                     </button>
@@ -605,17 +904,17 @@ export function GameplayTabletop({
                         playTactileSound("flip", soundEnabled);
                         onAction("cast_kick_vote", { approve: false });
                       }}
-                      className="gp-banner-btn is-no font-ui"
+                      className="min-h-[34px] px-3 py-1 rounded-lg bg-white/15 border border-white/25 text-ivory font-heading font-bold text-xs"
                     >
                       ✗ ไม่เห็นด้วย
                     </button>
                   </>
                 ) : activeKickVote.targetId === currentPlayerId ? (
-                  <span className="font-mono-sp" style={{ fontSize: "11px", color: "#FECACA" }}>
+                  <span className="font-mono text-[11px] text-red-200">
                     กำลังโหวตเกี่ยวกับคุณ...
                   </span>
                 ) : (
-                  <span className="font-mono-sp" style={{ fontSize: "11px", color: "#FDE68A" }}>
+                  <span className="font-mono text-[11px] text-amber-200">
                     ✓ ลงคะแนนแล้ว — รอเพื่อน
                   </span>
                 )}
@@ -623,15 +922,18 @@ export function GameplayTabletop({
             </div>
           )}
 
-          {/* Curved Player Seat Placards */}
+          {/* ================================================================
+               LAYER 2: PLAYERS RIBBON (MOBILE SNAP) / CURVED ARC (DESKTOP)
+               ================================================================ */}
           <div
-            className="players-arc"
+            data-coach-target="players-arc"
+            aria-label="ผู้เล่นรอบโต๊ะ"
+            className="ribbon-fade-mask flex desk:grid overflow-x-auto desk:overflow-visible snap-x snap-mandatory no-scrollbar gap-2 desk:gap-2.5 w-full max-w-5xl mx-auto py-0.5 rounded-xl"
             style={
               {
-                "--player-count": Math.max(4, room.players.length),
+                gridTemplateColumns: `repeat(${Math.max(4, room.players.length)}, minmax(0, 1fr))`,
               } as CSSProperties
             }
-            aria-label="ผู้เล่นรอบโต๊ะ"
           >
             {room.players.map((p, idx) => {
               const isPlayerMaster = p.id === room.masterId;
@@ -641,6 +943,7 @@ export function GameplayTabletop({
               const memo = privateMemos[p.id];
               const isInteractiveSeat = isPhase1 || isPhase2;
               const isMasterLockedInPhase2 = isPhase2 && isPlayerMaster;
+              const isLocked = !isInteractiveSeat || isMasterLockedInPhase2;
 
               const votedV1 = isVoteA && room.voteASubmittedIds.includes(p.id);
               const votedV2 = isVoteB && room.voteBSubmittedIds.includes(p.id);
@@ -652,66 +955,69 @@ export function GameplayTabletop({
               const initial = Array.from(p.name)[0] ?? "?";
               const isBot = Boolean(p.isBot);
 
-              let highlightCls = "";
-              if (isVoteA) {
-                if (isGuesser) highlightCls = "is-highlight-brass";
-              } else if (isVoteB) {
-                if (isV2Picked) highlightCls = "is-highlight-crimson";
-                else if (isGuesser) highlightCls = "is-highlight-yes";
-              } else if (isVerdict) {
-                if (isRevealedInsider) highlightCls = "is-highlight-crimson";
-                else if (isPlayerMaster) highlightCls = "is-highlight-brass";
+              let placardTone =
+                "bg-gradient-to-b from-[#F8F3EA] to-[#EAE1D1] border-ink/15 border-b-[#CBBFA9]";
+              if (
+                isSelfInReveal ||
+                (isVoteA && isGuesser) ||
+                (isVerdict && isPlayerMaster && !isRevealedInsider)
+              ) {
+                placardTone =
+                  "bg-gradient-to-b from-[#FAF6EE] to-[#EDE2CE] border-brass border-b-[#8F651C] ring-2 ring-brass/80";
+              } else if (isV2Picked || (isVerdict && isRevealedInsider)) {
+                placardTone =
+                  "bg-gradient-to-b from-[#FDF0F1] to-[#F7DCE0] border-crimson border-b-[#74111B] ring-2 ring-crimson/85";
+              } else if ((isPhase2 || isVoteB) && isGuesser) {
+                placardTone =
+                  "bg-gradient-to-b from-[#EDF9F4] to-[#DCEEE6] border-emeraldInk border-b-[#16523C] ring-2 ring-emeraldInk/70";
+              } else if (isInteractiveSeat && isSpeaking) {
+                placardTone =
+                  "bg-gradient-to-b from-[#FFFBEB] to-[#FEF3C7] border-brass border-b-[#8F651C] ring-2 ring-brass";
+              } else if (isInteractiveSeat && memo === "suspect" && !isLocked) {
+                placardTone =
+                  "bg-gradient-to-b from-[#FDF0F1] to-[#F7DCE0] border-crimson border-b-[#74111B] ring-2 ring-crimson/75";
+              } else if (isInteractiveSeat && memo === "cleared" && !isLocked) {
+                placardTone =
+                  "bg-gradient-to-b from-[#EDF9F4] to-[#DCEEE6] border-emeraldInk border-b-[#16523C]";
+              } else if (isRoleReady) {
+                placardTone =
+                  "bg-gradient-to-b from-[#EDF9F4] to-[#DCEEE6] border-emeraldInk border-b-[#154E3A]";
+              } else if (isPhase2 && isPlayerMaster) {
+                placardTone =
+                  "bg-gradient-to-b from-[#FAF6EE] to-[#EDE2CE] border-brass/75 border-b-[#966C20]";
               }
 
-              const unitCls = [
-                "seat-unit",
-                highlightCls,
-                isSelfInReveal ? "is-self-reveal" : "",
-                isRoleReady ? "is-role-ready" : "",
-                isPhase2 && isPlayerMaster ? "is-master-seat" : "",
-                !isInteractiveSeat || isMasterLockedInPhase2
-                  ? "is-master-locked"
-                  : "",
-                isPhase2 && isGuesser ? "is-guesser-seat" : "",
-                isInteractiveSeat && isSpeaking ? "is-speaking" : "",
-                isInteractiveSeat && memo === "suspect" ? "is-suspect" : "",
-                isInteractiveSeat && memo === "cleared" ? "is-cleared" : "",
-              ]
-                .filter(Boolean)
-                .join(" ");
-
-              let roleCardCls = "seat-role-card";
+              let rcCls =
+                "bg-gradient-to-br from-[#C82333] to-[#74111B] border-ivory text-brass-light";
               let cardSymbol = "✦";
-
               if (isRoleReveal) {
                 cardSymbol = isRoleReady ? "✓" : "✦";
+                if (isRoleReady) {
+                  rcCls =
+                    "bg-gradient-to-br from-emeraldInk to-[#15523C] border-ivory text-ivory";
+                }
               } else if (isVerdict) {
                 if (isRevealedInsider) {
-                  roleCardCls = "seat-role-card rc-insider";
+                  rcCls =
+                    "bg-gradient-to-br from-crimson to-[#26090D] border-brass text-brass-light scale-110";
                   cardSymbol = "I";
                 } else if (isPlayerMaster) {
-                  roleCardCls = "seat-role-card is-master";
+                  rcCls =
+                    "bg-gradient-to-br from-brass to-[#8F651C] border-ivory text-ink";
                   cardSymbol = "M";
                 } else {
-                  roleCardCls = "seat-role-card rc-commoner";
+                  rcCls =
+                    "bg-gradient-to-b from-[#FAF6EE] to-[#DED4C1] border-[#C5B9A3] text-ink";
                   cardSymbol = "C";
                 }
-              } else if (isVoteA || isVoteB) {
-                if (isGuesser) {
-                  roleCardCls = "seat-role-card rc-cleared";
-                  cardSymbol = isVoteA ? "★" : "✓";
-                } else if (isPlayerMaster) {
-                  roleCardCls = "seat-role-card is-master";
-                  cardSymbol = "M";
-                }
-              } else {
-                if (isPlayerMaster) {
-                  roleCardCls = "seat-role-card is-master";
-                  cardSymbol = "M";
-                } else if (isGuesser) {
-                  roleCardCls = "seat-role-card is-guesser";
-                  cardSymbol = "✓";
-                }
+              } else if (isPlayerMaster) {
+                rcCls =
+                  "bg-gradient-to-br from-brass to-[#8F651C] border-ivory text-ink";
+                cardSymbol = "M";
+              } else if (isGuesser) {
+                rcCls =
+                  "bg-gradient-to-br from-emeraldInk to-[#144D39] border-ivory text-ivory";
+                cardSymbol = isVoteA ? "★" : "✓";
               }
 
               return (
@@ -719,164 +1025,91 @@ export function GameplayTabletop({
                   key={p.id}
                   type="button"
                   onClick={() => {
-                    if (!isInteractiveSeat || isMasterLockedInPhase2) return;
+                    if (isLocked) return;
                     onCycleMemo(p.id);
+                    vibrate(10);
+                    if (
+                      trainingEnabled &&
+                      !coachDismissedPhase &&
+                      isPhase2 &&
+                      coachStep === 2
+                    ) {
+                      setCoachStep(3);
+                    }
                   }}
-                  className={unitCls}
                   style={
                     {
                       "--arc-y": `${arc.y}px`,
                       "--arc-rot": `${arc.rot}deg`,
                     } as CSSProperties
                   }
+                  className={`seat-arc snap-start shrink-0 w-[124px] desk:w-auto min-h-[44px] flex flex-col items-center justify-center gap-1 transition-transform duration-200 ${
+                    isLocked
+                      ? "cursor-default"
+                      : "cursor-pointer active:scale-95"
+                  }`}
                   title={
-                    !isInteractiveSeat
+                    isLocked
                       ? p.name
-                      : isMasterLockedInPhase2
-                      ? `${p.name} (Master)`
-                      : p.id === currentPlayerId
-                      ? `${p.name} (คุณ) — แตะเพื่อปักหมุด/โน้ตส่วนตัว`
-                      : `แตะชื่อ ${p.name} เพื่อปักหมุดน่าสงสัย / ปลดล็อก`
+                      : "แตะชื่อเพื่อนเพื่อปักหมุดน่าสงสัย / บริสุทธิ์"
                   }
                 >
-                  <div className="seat-placard">
-                    {isInteractiveSeat && isSpeaking && isPhase2 && (
-                      <span
-                        className="raised-hand-badge"
-                        title="ยกมือขอพูดแย้ง"
-                      >
+                  <div
+                    className={`relative w-full rounded-xl border border-b-[3px] px-2 py-1.5 flex items-center gap-1.5 text-ink shadow-md min-w-0 ${placardTone}`}
+                  >
+                    {isInteractiveSeat && isSpeaking && (
+                      <span className="absolute -top-2 -left-1.5 w-5 h-5 rounded-full bg-brass text-ink text-[10px] flex items-center justify-center border border-ivory z-10 shadow">
                         ✋
                       </span>
                     )}
-
-                    {isInteractiveSeat &&
-                      memo === "suspect" &&
-                      !isMasterLockedInPhase2 && (
-                        <span
-                          className="seat-pin-badge"
-                          title="ปักหมุดน่าสงสัย"
-                        >
-                          🔍
-                        </span>
-                      )}
-                    {isInteractiveSeat &&
-                      memo === "cleared" &&
-                      !isMasterLockedInPhase2 && (
-                        <span
-                          className="seat-pin-badge is-cleared"
-                          title="น่าจะบริสุทธิ์"
-                        >
-                          ✓
-                        </span>
-                      )}
-
+                    {isInteractiveSeat && memo === "suspect" && !isLocked && (
+                      <span className="absolute -top-2 -right-1.5 w-5 h-5 rounded-full bg-crimson text-ivory text-[10px] font-bold flex items-center justify-center border border-ivory z-10 shadow">
+                        🔍
+                      </span>
+                    )}
+                    {isInteractiveSeat && memo === "cleared" && !isLocked && (
+                      <span className="absolute -top-2 -right-1.5 w-5 h-5 rounded-full bg-emeraldInk text-ivory text-[10px] font-bold flex items-center justify-center border border-ivory z-10 shadow">
+                        ✓
+                      </span>
+                    )}
                     <span
-                      className={`seat-avatar font-ui ${
-                        isBot ? "is-bot" : isPhase2 && isGuesser ? "is-guesser-avatar" : ""
+                      className={`w-6 h-6 rounded-full shrink-0 flex items-center justify-center text-[11px] font-heading font-bold border ${
+                        isBot
+                          ? "bg-slate-800 text-blue-300 border-blue-300/40"
+                          : "bg-[#2B1015] text-brass-light border-brass/50"
                       }`}
                     >
                       {isBot ? "🤖" : initial}
                     </span>
-                    <span className="seat-name font-ui">{p.name}</span>
-
-                    {isInteractiveSeat && isSpeaking && !isPhase2 && (
-                      <span
-                        className="seat-wave-group"
-                        title="กำลังขอจังหวะพูดใน Discord"
-                      >
-                        <span className="wave-bar" />
-                        <span className="wave-bar" />
-                        <span className="wave-bar" />
+                    <span className="font-heading text-xs font-bold truncate">
+                      {p.name}
+                    </span>
+                    {isPlayerMaster && (
+                      <span className="ml-auto text-[11px] shrink-0">👑</span>
+                    )}
+                    {!isPhase1 && isGuesser && !isVerdict && (
+                      <span className="ml-auto text-[11px] text-emeraldInk shrink-0">
+                        ★
                       </span>
                     )}
-
-                    {/* Right-side role/vote badges */}
+                    {isVerdict && isRevealedInsider && (
+                      <span className="ml-auto text-[11px] shrink-0">👁️</span>
+                    )}
+                    {(votedV1 || votedV2) && (
+                      <span className="ml-auto w-2 h-2 rounded-full bg-emeraldInk shrink-0" />
+                    )}
                     {isRoleReveal && (
                       <span
-                        className={`reveal-status-dot ${
-                          isRoleReady ? "is-ready" : "is-viewing"
+                        className={`ml-auto w-2 h-2 rounded-full shrink-0 ${
+                          isRoleReady ? "bg-emeraldInk" : "bg-brass/60"
                         }`}
-                        title={isRoleReady ? "พร้อมแล้ว" : "กำลังดูไพ่"}
                       />
-                    )}
-                    {isPhase2 && isPlayerMaster && (
-                      <span className="seat-role-badge-right" title="Master">
-                        👑
-                      </span>
-                    )}
-                    {isPhase2 && isGuesser && (
-                      <span
-                        className="seat-role-badge-right is-star"
-                        title="ผู้ทายถูก"
-                      >
-                        ★
-                      </span>
-                    )}
-
-                    {isVoteA && isGuesser && (
-                      <span
-                        className="seat-role-badge-right is-star"
-                        title="ผู้ทายถูก"
-                      >
-                        ★
-                      </span>
-                    )}
-                    {isVoteA && isPlayerMaster && !isGuesser && (
-                      <span className="seat-role-badge-right" title="Master">
-                        👑
-                      </span>
-                    )}
-                    {votedV1 && (
-                      <span
-                        className="voted-dot-badge"
-                        title="ลงคะแนนแล้ว"
-                      />
-                    )}
-
-                    {isVoteB && isV2Picked && (
-                      <span
-                        className="seat-role-badge-right"
-                        title="เลือกชี้ตัว"
-                      >
-                        🎯
-                      </span>
-                    )}
-                    {isVoteB && !isV2Picked && isGuesser && (
-                      <span
-                        className="seat-role-badge-right is-star"
-                        title="รอดจากโหวต 1"
-                      >
-                        ✓
-                      </span>
-                    )}
-                    {isVoteB && !isV2Picked && isPlayerMaster && (
-                      <span className="seat-role-badge-right" title="Master">
-                        👑
-                      </span>
-                    )}
-                    {votedV2 && (
-                      <span
-                        className="voted-dot-badge"
-                        title="ลงคะแนนแล้ว"
-                      />
-                    )}
-
-                    {isVerdict && isRevealedInsider && (
-                      <span className="seat-role-badge-right" title="Insider">
-                        👁️
-                      </span>
-                    )}
-                    {isVerdict && !isRevealedInsider && isPlayerMaster && (
-                      <span className="seat-role-badge-right" title="Master">
-                        👑
-                      </span>
                     )}
                   </div>
-
-                  <div className={roleCardCls}>
-                    <span style={{ position: "relative", zIndex: 1 }}>
-                      {cardSymbol}
-                    </span>
+                  <div
+                    className={`hidden desk:flex w-6 h-8 rounded border-[1.5px] shadow-md items-center justify-center text-[9px] font-heading font-bold ${rcCls}`}
+                  >
+                    <span>{cardSymbol}</span>
                   </div>
                 </button>
               );
@@ -885,542 +1118,350 @@ export function GameplayTabletop({
         </header>
 
         {/* ================================================================
-             MAIN PLAY WRAPPER (Splits side-by-side on Mobile Landscape)
+             LAYER 3: FOCUS STAGE (SWAPS BY PHASE)
              ================================================================ */}
-        <div className="main-play-wrapper">
-          {/* ==============================================================
-               ZONE 2: CENTER STITCHED PLAYMAT (SWAPS BY PHASE)
-               ============================================================== */}
-          <section className="playmat-frame" aria-label="โต๊ะเล่นเกมกลาง">
-            <span className="playmat-corner pc-tl" aria-hidden="true" />
-            <span className="playmat-corner pc-tr" aria-hidden="true" />
-            <span className="playmat-corner pc-bl" aria-hidden="true" />
-            <span className="playmat-corner pc-br" aria-hidden="true" />
+        <section className="relative w-full flex-1 flex items-center justify-center rounded-2xl border-[1.5px] border-dashed border-brass/35 bg-black/25 shadow-[inset_0_0_0_4px_rgba(14,4,7,0.42)] px-3 py-3 desk:px-6 desk:py-5 min-h-0 overflow-y-auto">
+          <span className="pointer-events-none absolute top-2 left-2 w-3.5 h-3.5 border-t-2 border-l-2 border-brass/60 rounded-tl" />
+          <span className="pointer-events-none absolute top-2 right-2 w-3.5 h-3.5 border-t-2 border-r-2 border-brass/60 rounded-tr" />
+          <span className="pointer-events-none absolute bottom-2 left-2 w-3.5 h-3.5 border-b-2 border-l-2 border-brass/60 rounded-bl" />
+          <span className="pointer-events-none absolute bottom-2 right-2 w-3.5 h-3.5 border-b-2 border-r-2 border-brass/60 rounded-br" />
 
-            {/* Floating Stamp Feedback Anchor (Phase I) */}
-            {isPhase1 && (
-              <div className="floating-stamp-layer" aria-live="polite">
-                {floatingStamp && (
-                  <div key={floatingStamp.key} className="floating-stamp">
-                    <div
-                      className={`floating-stamp-box font-ui is-${floatingStamp.ans}`}
-                    >
-                      {floatingStamp.ans === "yes"
-                        ? "✓ ใช่ (YES)"
-                        : floatingStamp.ans === "no"
-                        ? "✗ ไม่ใช่ (NO)"
-                        : "? ไม่รู้"}
-                    </div>
-                  </div>
-                )}
+          {/* Floating Stamp Feedback (Phase I) */}
+          {isPhase1 && floatingStamp && (
+            <div
+              aria-live="polite"
+              className="pointer-events-none absolute inset-0 overflow-hidden z-30"
+            >
+              <div
+                key={floatingStamp.key}
+                className={`floating-stamp z-40 px-5 py-2 rounded-xl border-4 font-heading text-xl font-bold bg-ivory/95 shadow-2xl whitespace-nowrap ${
+                  floatingStamp.ans === "yes"
+                    ? "text-emeraldInk border-emeraldInk"
+                    : floatingStamp.ans === "no"
+                    ? "text-red-700 border-red-700"
+                    : "text-ink-soft border-ink-soft"
+                }`}
+              >
+                {floatingStamp.ans === "yes"
+                  ? "✓ ใช่ (YES)"
+                  : floatingStamp.ans === "no"
+                  ? "✗ ไม่ใช่ (NO)"
+                  : "? ไม่รู้"}
               </div>
-            )}
+            </div>
+          )}
 
-            {/* ============================================================
-                 MAT VIEW 0: ROLE REVEAL — 3D FLIP ROLE CARD + BRIEFING
-                 ============================================================ */}
-            {isRoleReveal && (
-              <div className="reveal-layout">
-                {/* LEFT: HERO 3D FLIPPABLE ROLE CARD */}
-                <div className="role-card-col">
-                  <div
-                    role="button"
-                    tabIndex={0}
-                    onClick={handleRoleRevealFlip}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" || e.key === " ") {
-                        e.preventDefault();
-                        handleRoleRevealFlip();
-                      }
-                    }}
-                    onAnimationEnd={() => setRoleCardShaking(false)}
-                    className={`role-card-scene ${
-                      isCardFlipped ? "is-flipped" : ""
-                    } ${roleCardShaking ? "animate-role-shake" : ""}`}
-                    aria-label="ไพ่บทบาทของคุณ แตะเพื่อพลิกดู"
-                  >
-                    <div className="role-card-inner">
-                      {/* BACK: ANTI-PEEK FACE-DOWN COVER */}
-                      <div className="role-card-face role-face-back">
-                        <svg
-                          className="role-back-svg"
-                          viewBox="0 0 220 310"
-                          fill="none"
-                          aria-hidden="true"
-                        >
-                          <rect
-                            x="12"
-                            y="12"
-                            width="196"
-                            height="286"
-                            rx="8"
-                            stroke="#D9A441"
-                            strokeOpacity="0.7"
-                            strokeWidth="1.4"
-                          />
-                          <polygon
-                            points="110,30 186,155 110,280 34,155"
-                            stroke="#D9A441"
-                            strokeOpacity="0.28"
-                            strokeWidth="1"
-                          />
-                          <g transform="translate(110, 108)">
-                            <circle
-                              cx="0"
-                              cy="0"
-                              r="34"
-                              fill="#18060A"
-                              fillOpacity="0.48"
-                              stroke="#F2CB78"
-                              strokeWidth="1.5"
-                            />
-                            <path
-                              d="M-20 0 Q0 -14 20 0 Q0 14 -20 0 Z"
-                              fill="#F5EFE4"
-                            />
-                            <circle cx="0" cy="0" r="6.5" fill="#C82333" />
-                            <circle cx="0" cy="0" r="2.8" fill="#1C1917" />
-                          </g>
-                        </svg>
-
-                        <div className="role-back-stamp">
-                          <span className="role-back-stamp-text font-mono-sp">
-                            YOUR ROLE
-                          </span>
-                        </div>
-
-                        <p className="role-back-title font-ui">
-                          แตะเพื่อเปิดดูบทบาท
-                        </p>
-                        <span className="role-back-sub font-body">
-                          ระวังเพื่อนแอบมองหน้าจอ!
-                        </span>
-
-                        <span className="peel-corner" aria-hidden="true" />
-                      </div>
-
-                      {/* FRONT: ROLE ILLUSTRATION + INTEGRATED WORD SLIP */}
-                      <div
-                        className={`role-card-face role-face-front ${revealMeta.themeClass}`}
-                      >
-                        <div className="role-front-head font-mono-sp">
-                          <span>ROLE CARD</span>
-                          <span>#{caseStr}</span>
-                        </div>
-
-                        {role === "master" && (
-                          <svg
-                            className="card-art-svg"
-                            viewBox="0 0 100 100"
-                            fill="none"
-                            aria-hidden="true"
-                          >
-                            <circle
-                              cx="50"
-                              cy="50"
-                              r="42"
-                              fill="#1C1917"
-                              fillOpacity="0.06"
-                              stroke="#B68731"
-                              strokeWidth="1.6"
-                              strokeDasharray="4 4"
-                            />
-                            <path
-                              d="M24 46 L31 24 L43 38 L50 18 L57 38 L69 24 L76 46 Z"
-                              fill="#D9A441"
-                              stroke="#7A5311"
-                              strokeWidth="2"
-                              strokeLinejoin="round"
-                            />
-                            <rect
-                              x="24"
-                              y="48"
-                              width="52"
-                              height="5.5"
-                              rx="2.5"
-                              fill="#966C20"
-                            />
-                            <circle cx="50" cy="67" r="7" fill="#1C1917" />
-                            <path
-                              d="M46.5 72 L44 84 H56 L53.5 72 Z"
-                              fill="#1C1917"
-                            />
-                          </svg>
-                        )}
-
-                        {role === "insider" && (
-                          <svg
-                            className="card-art-svg"
-                            viewBox="0 0 100 100"
-                            fill="none"
-                            aria-hidden="true"
-                          >
-                            <polygon
-                              points="50,12 86,74 14,74"
-                              fill="#160508"
-                              fillOpacity="0.65"
-                              stroke="#F2CB78"
-                              strokeWidth="2.2"
-                              strokeLinejoin="round"
-                            />
-                            <path
-                              d="M26 54 Q50 37 74 54 Q50 71 26 54 Z"
-                              fill="#F5EFE4"
-                              stroke="#1C1917"
-                              strokeWidth="1.6"
-                            />
-                            <circle cx="50" cy="54" r="8.5" fill="#D92B3A" />
-                            <circle cx="50" cy="54" r="3.8" fill="#1C1917" />
-                            <circle cx="52.5" cy="51.5" r="1.5" fill="#FFFFFF" />
-                          </svg>
-                        )}
-
-                        {role === "commoner" && (
-                          <svg
-                            className="card-art-svg"
-                            viewBox="0 0 100 100"
-                            fill="none"
-                            aria-hidden="true"
-                          >
-                            <circle
-                              cx="50"
-                              cy="50"
-                              r="42"
-                              fill="#1C1917"
-                              fillOpacity="0.05"
-                              stroke="#6B645C"
-                              strokeOpacity="0.55"
-                              strokeWidth="1.6"
-                              strokeDasharray="4 4"
-                            />
-                            <circle
-                              cx="44"
-                              cy="43"
-                              r="21"
-                              fill="#FAF6EE"
-                              stroke="#1C1917"
-                              strokeWidth="3.2"
-                            />
-                            <path
-                              d="M30 43 Q44 33 58 43 Q44 53 30 43 Z"
-                              fill="none"
-                              stroke="#C82333"
-                              strokeWidth="2"
-                            />
-                            <circle cx="44" cy="43" r="4" fill="#1C1917" />
-                            <line
-                              x1="60"
-                              y1="59"
-                              x2="77"
-                              y2="76"
-                              stroke="#966C20"
-                              strokeWidth="6"
-                              strokeLinecap="round"
-                            />
-                          </svg>
-                        )}
-
-                        <div style={{ width: "100%" }}>
-                          <div className="card-title-en">{revealMeta.en}</div>
-                          <div className="card-title-th font-ui">
-                            {revealMeta.th}
-                          </div>
-
-                          <div
-                            className={`role-word-slip ${revealMeta.wordSlipClass}`}
-                          >
-                            <span className="role-word-label font-ui">
-                              {revealMeta.wordLabel}
-                            </span>
-                            <strong className="card-word-text font-ui">
-                              {revealMeta.wordValue}
-                            </strong>
-                          </div>
-                        </div>
-                      </div>
+          {/* -------------------- VIEW 0: ROLE REVEAL -------------------- */}
+          {isRoleReveal && (
+            <div className="w-full flex flex-col desk:flex-row items-center justify-center gap-4 desk:gap-10">
+              <div
+                role="button"
+                tabIndex={0}
+                data-coach-target="role-card"
+                data-hold-peek="role"
+                onPointerDown={(e) => {
+                  e.preventDefault();
+                  startHoldPeek("role", e);
+                }}
+                onPointerUp={() => endHoldPeek("role")}
+                onPointerCancel={() => endHoldPeek("role")}
+                onLostPointerCapture={() => endHoldPeek("role")}
+                onKeyDown={(e) => {
+                  if ((e.key === " " || e.key === "Enter") && !e.repeat) {
+                    e.preventDefault();
+                    startHoldPeek("role");
+                  }
+                }}
+                onKeyUp={(e) => {
+                  if (e.key === " " || e.key === "Enter") {
+                    endHoldPeek("role");
+                  }
+                }}
+                onAnimationEnd={() => setRoleCardShaking(false)}
+                aria-label="ไพ่บทบาทของคุณ กดค้างเพื่อแง้มดู"
+                className={`card-scene w-[196px] h-[272px] desk:w-[220px] desk:h-[308px] cursor-pointer shrink-0 ${
+                  holdingPeek ? "is-flipped" : ""
+                } ${roleCardShaking ? "animate-lock-shake" : ""}`}
+              >
+                <div className="card-inner">
+                  <div className="card-face rounded-2xl overflow-hidden shadow-2xl bg-gradient-to-br from-[#C82333] via-[#861420] to-[#4F0A12] border-[5px] border-ivory flex flex-col items-center justify-center p-4 text-center">
+                    <div className="px-3 py-1 border-2 border-ivory/90 rounded bg-[#74111B]/90 -rotate-3 mb-2.5 font-mono text-xs font-bold tracking-widest">
+                      YOUR ROLE
                     </div>
-                  </div>
-                </div>
-
-                {/* RIGHT: ROLE BRIEFING & READY TRACKER */}
-                <div className="reveal-briefing-col">
-                  <div className="briefing-status-pill font-mono-sp">
-                    {isCardFlipped
-                      ? revealMeta.badgeText
-                      : hasPeekedRole
-                      ? "ซ่อนไพ่แล้ว • พร้อมกดยืนยัน"
-                      : "ANTI-PEEK • แตะไพ่เพื่อเปิดดู"}
-                  </div>
-
-                  <h2 className="briefing-title font-ui">
-                    {isCardFlipped
-                      ? revealMeta.heading
-                      : hasPeekedRole
-                      ? "คุณดูบทบาทเรียบร้อยแล้ว"
-                      : "เปิดดูไพ่บทบาทของคุณ"}
-                  </h2>
-
-                  <p className="briefing-mission font-body">
-                    {isCardFlipped
-                      ? revealMeta.mission
-                      : hasPeekedRole
-                      ? "กดปุ่ม “พร้อมเริ่มเกม” ด้านล่างเพื่อส่งสัญญาณให้โต๊ะเริ่มนับถอยหลัง Phase I"
-                      : "ตรวจสอบให้แน่ใจว่าไม่มีใครมองหน้าจอ จากนั้นแตะที่ไพ่ด้านซ้ายเพื่อดูบทบาทและคำลับประจำรอบ"}
-                  </p>
-
-                  <div className="briefing-desc-extra font-body">
-                    <span style={{ color: "#D9A441", flexShrink: 0 }}>💡</span>
-                    <span>
-                      ทุกบทบาทกดเปิดดูและยืนยันพร้อมในจังหวะเดียวกัน
-                      เพื่อป้องกันการจับพิรุธ
+                    <p className="font-heading text-sm font-bold leading-snug">
+                      กดค้างเพื่อแง้มดู
+                    </p>
+                    <span className="text-[11px] text-ivory/80 mt-0.5">
+                      (ปล่อยมือเพื่อคว่ำทันที)
                     </span>
                   </div>
 
-                  <div className="ready-tracker-card">
-                    <div className="ready-tracker-head font-ui">
-                      <span>ผู้เล่นที่พร้อมเริ่มเกม</span>
-                      <strong
-                        className="font-mono-sp"
-                        style={{ color: "#F2CB78" }}
-                      >
-                        {roleReadyIds.length} / {room.players.length} คน
-                      </strong>
+                  <div
+                    className={`card-face card-face-front rounded-2xl overflow-hidden shadow-2xl border-4 flex flex-col items-center justify-between p-3.5 text-center ${revealMeta.frontCls}`}
+                  >
+                    <div className="w-full flex justify-between font-mono text-[9.5px] font-bold border-b border-current/20 pb-1">
+                      <span>ROLE CARD</span>
+                      <span>#{caseStr}</span>
                     </div>
-                    <div className="ready-tokens-row">
-                      {room.players.map((p, i) => {
-                        const ok = i < roleReadyIds.length;
-                        return (
-                          <div
-                            key={p.id}
-                            className={`ready-token font-mono-sp ${
-                              ok ? "token-ready" : "token-waiting"
-                            }`}
-                          >
-                            {ok ? "✓" : "•"}
-                          </div>
-                        );
-                      })}
+                    <div className="text-4xl my-auto">{revealMeta.icon}</div>
+                    <div className="w-full">
+                      <div className="font-display text-lg font-bold tracking-[0.14em]">
+                        {revealMeta.en}
+                      </div>
+                      <div className="font-heading text-xs font-semibold opacity-85">
+                        {revealMeta.th}
+                      </div>
+                      <div
+                        className={`mt-2 w-full rounded-lg px-2.5 py-1.5 border ${revealMeta.slipCls}`}
+                      >
+                        <span className="block font-heading text-[9.5px] opacity-80">
+                          {revealMeta.wLbl}
+                        </span>
+                        <strong className="font-heading text-base">
+                          {revealMeta.wVal}
+                        </strong>
+                      </div>
                     </div>
                   </div>
                 </div>
               </div>
-            )}
 
-            {/* ============================================================
-                 PHASE I & PHASE II: 4 TACTILE PROPS GRID
-                 ============================================================ */}
-            {(isPhase1 || isPhase2) && (
-              <div className="playmat-grid">
-                {/* PROP 1: 3D STACKED DRAW DECK */}
-                <div className="prop-draw-deck">
-                  <span className="prop-kicker font-mono-sp">กองไพ่คำศัพท์</span>
-                  <div
-                    className={`draw-deck-stack ${
-                      isPhase2 ? "is-phase2-resting" : ""
+              <div className="flex flex-col items-center desk:items-start text-center desk:text-left max-w-sm w-full gap-2">
+                <div className="px-3 py-1 rounded-full bg-black/45 border border-brass/35 font-mono text-[10.5px] text-brass-light tracking-wider">
+                  {hasPeekedRole
+                    ? "✓ แง้มดูแล้ว • พร้อมกดยืนยัน"
+                    : "HOLD TO PEEK • กดค้างที่ไพ่"}
+                </div>
+                <h2 className="font-heading text-lg desk:text-2xl font-bold text-ivory leading-snug">
+                  เปิดดูไพ่บทบาทของคุณ
+                </h2>
+                <p className="text-xs desk:text-sm text-ivory/80 leading-relaxed">
+                  กดค้างที่ไพ่เพื่อแง้มดูบทบาทและคำลับ
+                  เมื่อปล่อยมือไพ่จะคว่ำทันทีเพื่อป้องกันเพื่อนแอบมอง
+                </p>
+
+                <div className="w-full rounded-xl bg-black/45 border border-brass/30 px-3.5 py-2 flex flex-col gap-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-heading text-xs">
+                      ผู้เล่นที่พร้อมแล้ว
+                    </span>
+                    <strong className="font-mono text-xs text-brass-light">
+                      {roleReadyIds.length} / {room.players.length} คน
+                    </strong>
+                  </div>
+                  <div className="flex items-center justify-center flex-wrap gap-1.5">
+                    {room.players.map((p, i) => {
+                      const ok = i < roleReadyIds.length;
+                      return (
+                        <div
+                          key={p.id}
+                          className={`w-7 h-7 rounded-full flex items-center justify-center font-mono text-[11px] font-bold ${
+                            ok
+                              ? "bg-emeraldInk text-ivory border-2 border-ivory"
+                              : "bg-black/50 text-ivory/40 border border-dashed border-brass/40"
+                          }`}
+                        >
+                          {ok ? "✓" : "•"}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* -------------------- VIEW 1: PHASE I & PHASE II -------------------- */}
+          {(isPhase1 || isPhase2) && (
+            <div className="w-full h-full flex flex-col justify-between desk:justify-center gap-2.5">
+              {/* Mobile Compact Timer Bar (< 900px) */}
+              <div
+                data-coach-target="timer-mobile"
+                className="desk:hidden w-full rounded-xl bg-black/50 border border-brass/30 px-3 py-2 flex flex-col gap-1.5 shrink-0"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-heading text-xs font-semibold text-brass-light">
+                    ⏳{" "}
+                    {isPhase1
+                      ? "เวลาสืบหาคำลับ"
+                      : isPhase2Paused
+                      ? "พักเวลาสอบสวน"
+                      : "เวลาสอบสวนจับผิด"}
+                  </span>
+                  <span
+                    className={`font-mono text-lg font-bold tracking-wider ${
+                      isCritical ? "text-crimson" : "text-ivory"
                     }`}
-                    title={deckMeta.name}
                   >
-                    <span className="draw-deck-code font-mono-sp">
+                    {formatMMSS(remainingSec)}
+                  </span>
+                </div>
+                <div className="w-full h-2 rounded-full bg-white/10 overflow-hidden">
+                  <div
+                    className={`h-full rounded-full transition-[width] duration-200 ${
+                      isCritical ? "bg-crimson" : "bg-brass"
+                    }`}
+                    style={{ width: `${pct}%` }}
+                  />
+                </div>
+              </div>
+
+              {/* Center Playmat Grid */}
+              <div className="flex-1 flex items-center justify-center desk:grid desk:grid-cols-[0.8fr_1.15fr_1fr_1.15fr] desk:items-center desk:justify-items-center gap-4 desk:gap-5 min-h-0">
+                {/* 1. Desktop Only: Draw Deck */}
+                <div className="hidden desk:flex flex-col items-center gap-1.5">
+                  <span className="font-mono text-[10px] tracking-[0.16em] text-brass/80 uppercase">
+                    กองไพ่คำศัพท์
+                  </span>
+                  <div
+                    className={`w-[114px] h-[160px] rounded-xl bg-gradient-to-b from-[#F8F3EA] to-[#EAE1D1] text-ink border border-ink/15 -rotate-2 shadow-[0_3px_0_#DDD3C0,0_6px_0_#CCC0AA,0_9px_0_#B8AA92,0_20px_30px_rgba(0,0,0,0.62)] flex flex-col items-center justify-center p-3 text-center ${
+                      isPhase2 ? "opacity-70" : ""
+                    }`}
+                  >
+                    <span className="font-mono text-[9px] text-crimson font-bold tracking-[0.16em]">
                       DRAW DECK
                     </span>
-                    <strong className="draw-deck-name font-ui">
+                    <strong className="font-heading text-sm my-1">
                       {deckMeta.name}
                     </strong>
-                    <span className="draw-deck-divider" />
-                    <span className="draw-deck-count font-mono-sp">
-                      {deckCount} ใบ
+                    <span className="w-7 h-0.5 bg-brass/70 my-1" />
+                    <span className="font-mono text-[11px] text-ink-soft">
+                      {room.deck}
                     </span>
                   </div>
                 </div>
 
-                {/* PROP 2A: PHASE I — HERO 3D FLIP SECRET WORD CARD */}
-                {isPhase1 && (
-                  <div className="prop-secret-card">
-                    <div className="secret-card-head">
-                      <span className="prop-kicker font-mono-sp">
-                        คำลับประจำรอบ
-                      </span>
-                      {role === "insider" && (
-                        <span className="insider-covert-badge font-ui">
-                          แอบดูคำลับ (Insider)
-                        </span>
-                      )}
-                    </div>
-
+                {/* 2. Hero Card: Secret Word (Hold-to-Peek) or Revealed Card */}
+                {isPhase1 ? (
+                  <div className="flex flex-col items-center gap-1.5">
+                    <span className="hidden desk:block font-mono text-[10px] tracking-[0.16em] text-brass/80 uppercase">
+                      คำลับประจำรอบ
+                    </span>
                     <div
                       role="button"
                       tabIndex={0}
-                      onClick={handleSecretCardToggle}
+                      data-coach-target="secret-card"
+                      data-hold-peek="secret"
+                      onPointerDown={(e) => {
+                        e.preventDefault();
+                        startHoldPeek("secret", e);
+                      }}
+                      onPointerUp={() => endHoldPeek("secret")}
+                      onPointerCancel={() => endHoldPeek("secret")}
+                      onLostPointerCapture={() => endHoldPeek("secret")}
                       onKeyDown={(e) => {
-                        if (e.key === "Enter" || e.key === " ") {
+                        if ((e.key === " " || e.key === "Enter") && !e.repeat) {
                           e.preventDefault();
-                          handleSecretCardToggle();
+                          startHoldPeek("secret");
                         }
                       }}
-                      className={`secret-card-scene ${
-                        isCardFlipped && canPeekCard ? "is-flipped" : ""
-                      } ${lockShaking ? "animate-lock-shake" : ""}`}
+                      onKeyUp={(e) => {
+                        if (e.key === " " || e.key === "Enter") {
+                          endHoldPeek("secret");
+                        }
+                      }}
+                      onAnimationEnd={() => setLockShaking(false)}
                       aria-label={
-                        canPeekCard
-                          ? "การ์ดคำลับ แตะเพื่อพลิกดูหรือซ่อน"
+                        canPeekWord
+                          ? "การ์ดคำลับ กดค้างเพื่อแง้มดู"
                           : "การ์ดคำลับถูกล็อกสำหรับชาวบ้าน"
                       }
+                      className={`card-scene w-[184px] h-[244px] desk:w-[176px] desk:h-[246px] cursor-pointer ${
+                        holdingPeek && canPeekWord ? "is-flipped" : ""
+                      } ${lockShaking ? "animate-lock-shake" : ""}`}
                     >
-                      <div className="secret-card-inner">
-                        <div className="secret-card-face secret-card-back">
-                          <svg
-                            className="secret-card-back-svg"
-                            viewBox="0 0 180 250"
-                            fill="none"
-                            aria-hidden="true"
-                          >
-                            <rect
-                              x="10"
-                              y="10"
-                              width="160"
-                              height="230"
-                              rx="6"
-                              stroke="#D9A441"
-                              strokeOpacity="0.65"
-                              strokeWidth="1.2"
-                            />
-                            <polygon
-                              points="90,26 154,125 90,224 26,125"
-                              stroke="#D9A441"
-                              strokeOpacity="0.28"
-                              strokeWidth="1"
-                            />
-                            <g transform="translate(90, 74)">
-                              <polygon
-                                points="0,-24 26,14 -26,14"
-                                fill="#18060A"
-                                fillOpacity="0.45"
-                                stroke="#F2CB78"
-                                strokeWidth="1.3"
-                              />
-                              <path
-                                d="M-15 3 Q0 -8 15 3 Q0 14 -15 3 Z"
-                                fill="#F5EFE4"
-                              />
-                              <circle cx="0" cy="3" r="5" fill="#C82333" />
-                              <circle cx="0" cy="3" r="2.2" fill="#1C1917" />
-                            </g>
-                          </svg>
-
-                          <div className="classified-stamp">
-                            <span className="classified-stamp-text font-mono-sp">
-                              CLASSIFIED
-                            </span>
+                      <div className="card-inner">
+                        <div className="card-face rounded-xl overflow-hidden shadow-2xl bg-gradient-to-br from-[#C82333] via-[#861420] to-[#4F0A12] border-[5px] border-ivory flex flex-col items-center justify-center p-3 text-center">
+                          <div className="px-2.5 py-1 border-2 border-ivory/90 rounded bg-[#74111B]/90 -rotate-3 mb-2 font-mono text-[11px] font-bold">
+                            CLASSIFIED
                           </div>
-
-                          <p className="card-back-prompt font-ui">
-                            {canPeekCard ? (
-                              <>
-                                กดค้างหรือแตะ
-                                <br />
-                                เพื่อพลิกดูคำลับ
-                              </>
-                            ) : (
-                              <>
-                                🔒 ล็อกคำลับ
-                                <br />
+                          {canPeekWord ? (
+                            <p className="font-heading text-xs font-bold leading-snug">
+                              กดค้างเพื่อแง้มดูคำลับ
+                              <br />
+                              <span className="font-normal text-[10.5px] opacity-85">
+                                (ปล่อยมือเพื่อคว่ำทันที)
+                              </span>
+                            </p>
+                          ) : (
+                            <p className="font-heading text-xs font-bold leading-snug">
+                              🔒 ล็อกคำลับ
+                              <br />
+                              <span className="font-normal text-[10.5px] opacity-85">
                                 (สำหรับชาวบ้าน)
-                              </>
-                            )}
-                          </p>
-
-                          {canPeekCard && (
-                            <span className="peel-corner" aria-hidden="true" />
+                              </span>
+                            </p>
                           )}
                         </div>
 
-                        <div className="secret-card-face secret-card-front">
-                          <div className="secret-front-head font-mono-sp">
+                        <div className="card-face card-face-front rounded-xl overflow-hidden shadow-2xl bg-gradient-to-b from-[#FAF6EE] to-[#ECE4D5] text-ink border-4 border-brass flex flex-col items-center justify-between p-3 text-center">
+                          <div className="w-full flex justify-between font-mono text-[10px] border-b border-ink/15 pb-1">
                             <span>SECRET WORD</span>
-                            <span className="secret-front-case">
+                            <span className="text-crimson font-bold">
                               #{caseStr}
                             </span>
                           </div>
-
-                          <div className="secret-front-mid">
-                            <span className="secret-cat-pill font-ui">
+                          <div className="my-auto">
+                            <span className="inline-block px-2 py-0.5 rounded-full bg-brass/25 text-[#8F651C] font-heading text-[10px] font-bold mb-1.5">
                               {secret?.category ?? deckMeta.name}
                             </span>
-                            <div className="secret-word-text font-ui">
+                            <div className="font-heading text-xl font-bold leading-snug">
                               {secret?.word ?? "???"}
                             </div>
                           </div>
-
-                          <div className="secret-front-foot">
-                            {isMaster &&
-                            !room.skipUsed &&
-                            room.signals.length === 0 ? (
-                              <button
-                                type="button"
-                                disabled={busyAction}
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  playTactileSound("flip", soundEnabled);
-                                  onAction("skip_word");
-                                }}
-                                className="skip-word-btn font-ui"
-                              >
-                                ↻ เปลี่ยนคำลับ (Skip)
-                              </button>
-                            ) : (
-                              <span className="secret-role-note font-ui">
-                                {role === "master"
-                                  ? "MASTER • ตอบ ใช่ / ไม่ใช่ / ไม่รู้"
-                                  : "INSIDER • ชี้นำอย่างแนบเนียน"}
-                              </span>
-                            )}
+                          <div className="w-full pt-1.5 border-t border-ink/15">
+                            <span className="font-heading text-[10px] text-ink-soft">
+                              ปล่อยมือเพื่อซ่อนคำลับ
+                            </span>
                           </div>
                         </div>
                       </div>
                     </div>
 
-                    {canPeekCard && (
+                    {/* Skip Word Button BELOW the card so Master doesn't need to hold card to skip */}
+                    {isMaster && !room.skipUsed && room.signals.length === 0 && (
                       <button
                         type="button"
-                        onClick={handleSecretCardToggle}
-                        className="secret-card-helper font-ui"
+                        disabled={busyAction}
+                        onClick={() => {
+                          playTactileSound("flip", soundEnabled);
+                          vibrate(15);
+                          onAction("skip_word");
+                        }}
+                        className="mt-1 min-h-[36px] px-3 py-1 rounded-full bg-black/45 border border-brass/40 text-brass-light font-heading text-xs font-semibold hover:bg-brass/20 transition disabled:opacity-50"
                       >
-                        แตะเพื่อพลิกดู / ซ่อนคำลับ
+                        ↻ เปลี่ยนคำลับ (Skip ได้ 1 ครั้ง)
                       </button>
                     )}
                   </div>
-                )}
-
-                {/* PROP 2B: PHASE II — REVEALED VERTICAL SECRET WORD CARD */}
-                {isPhase2 && (
-                  <div className="prop-secret-card">
-                    <span className="prop-kicker font-mono-sp">
+                ) : (
+                  <div className="flex flex-col items-center gap-1.5">
+                    <span className="hidden desk:block font-mono text-[10px] tracking-[0.16em] text-brass/80 uppercase">
                       คำลับที่เฉลยแล้ว
                     </span>
-
-                    <div className="revealed-card-vertical">
-                      <div className="revealed-vert-head font-mono-sp">
+                    <div className="w-[184px] h-[244px] desk:w-[176px] desk:h-[246px] rounded-xl bg-gradient-to-b from-[#FAF6EE] to-[#ECE4D5] text-ink border-4 border-brass -rotate-1 shadow-[0_4px_0_#CBBFA9,0_18px_34px_rgba(0,0,0,0.66)] flex flex-col items-center justify-between p-3 text-center">
+                      <div className="w-full flex justify-between font-mono text-[10px] border-b border-ink/15 pb-1">
                         <span>REVEALED</span>
-                        <span className="revealed-vert-case">#{caseStr}</span>
+                        <span className="text-emeraldInk font-bold">
+                          #{caseStr}
+                        </span>
                       </div>
-
-                      <div className="revealed-vert-mid">
-                        <span className="revealed-found-badge font-ui">
+                      <div className="my-auto">
+                        <span className="inline-block px-2 py-0.5 rounded border border-emeraldInk/70 bg-emeraldInk/10 text-emeraldInk font-heading text-[10px] font-bold mb-1.5">
                           ✓ ทายถูกแล้ว!
                         </span>
-                        <div className="word-card-title font-ui">
+                        <div className="font-heading text-xl font-bold">
                           {secret?.word ?? "—"}
                         </div>
-                        <span className="revealed-vert-cat font-ui">
+                        <div className="font-heading text-[10px] text-ink-soft mt-1">
                           หมวด: {secret?.category ?? deckMeta.name}
-                        </span>
+                        </div>
                       </div>
-
-                      <div className="revealed-guesser-plaque">
-                        <div className="revealed-guesser-name font-ui">
+                      <div className="w-full rounded-lg bg-[#230E12] text-ivory px-2.5 py-1.5 border border-brass/45 text-left">
+                        <div className="font-heading text-[11px] font-bold text-brass-light truncate">
                           ★ ผู้ทายถูก: {guesser?.name ?? "—"}
                         </div>
-                        <div className="revealed-guesser-time font-mono-sp">
+                        <div className="font-mono text-[9.5px] opacity-75">
                           ใช้เวลาทาย {formatMMSS(room.phase2DurationSec)}
                         </div>
                       </div>
@@ -1428,17 +1469,28 @@ export function GameplayTabletop({
                   </div>
                 )}
 
-                {/* PROP 3: DIEGETIC BRASS HOURGLASS CENTERPIECE */}
-                <div className="prop-hourglass">
+                {/* 3. Desktop Only: Brass Hourglass SVG */}
+                <div
+                  data-coach-target="timer-desktop"
+                  className="hidden desk:flex flex-col items-center justify-center rounded-2xl p-2"
+                >
                   <div
-                    onClick={handleFlipHourglassVisual}
+                    onClick={() => {
+                      if (!isPhase2) return;
+                      setHourglassFlipped((p) => !p);
+                      playTactileSound("flip", soundEnabled);
+                    }}
                     title={isPhase2 ? "คลิกเพื่อพลิกนาฬิกาทราย" : undefined}
-                    className={`hourglass-coaster ${
-                      isPhase2 ? "is-clickable" : ""
-                    } ${isCritical ? "is-low-time" : ""}`}
+                    className={`relative w-36 h-36 rounded-full bg-[radial-gradient(circle_at_50%_45%,#231115_0%,#120608_78%)] flex items-center justify-center transition-shadow ${
+                      isPhase2 ? "cursor-pointer" : ""
+                    } ${
+                      isCritical
+                        ? "shadow-[0_0_28px_rgba(217,43,58,0.6),0_14px_30px_rgba(0,0,0,0.68)]"
+                        : "shadow-[0_14px_30px_rgba(0,0,0,0.68),inset_0_2px_6px_rgba(242,203,120,0.16)]"
+                    }`}
                   >
                     <svg
-                      className="timer-ring-svg"
+                      className="absolute inset-0 w-full h-full -rotate-90"
                       viewBox="0 0 144 144"
                       aria-hidden="true"
                     >
@@ -1458,7 +1510,7 @@ export function GameplayTabletop({
                         stroke={isCritical ? "#D92B3A" : "#D9A441"}
                         strokeWidth="5"
                         strokeLinecap="round"
-                        strokeDasharray={RING_CIRCUMFERENCE}
+                        strokeDasharray={RING_CIRC}
                         strokeDashoffset={dashOffset.toFixed(1)}
                         style={{
                           transition:
@@ -1466,9 +1518,8 @@ export function GameplayTabletop({
                         }}
                       />
                     </svg>
-
                     <svg
-                      className={`hourglass-svg ${
+                      className={`hourglass-svg relative z-10 w-16 h-16 ${
                         isPhase2 && hourglassFlipped ? "is-flipped" : ""
                       } ${isTimerPaused ? "is-paused" : ""}`}
                       viewBox="0 0 64 64"
@@ -1491,13 +1542,7 @@ export function GameplayTabletop({
                         rx="2"
                         fill="#D9A441"
                       />
-                      <rect
-                        x="17"
-                        y="10"
-                        width="2.5"
-                        height="44"
-                        fill="#9A6D1F"
-                      />
+                      <rect x="17" y="10" width="2.5" height="44" fill="#9A6D1F" />
                       <rect
                         x="44.5"
                         y="10"
@@ -1520,1221 +1565,1103 @@ export function GameplayTabletop({
                         d="M23 52 C26 45 29 41 32 40 C35 41 38 45 41 52 Z"
                         fill="#D9A441"
                       />
-                      <circle
-                        cx="32"
-                        cy="31"
-                        r="1.2"
-                        fill="#F2CB78"
-                        className="sand-p1"
-                      />
-                      <circle
-                        cx="31.5"
-                        cy="31"
-                        r="1"
-                        fill="#D9A441"
-                        className="sand-p2"
-                      />
-                      <circle
-                        cx="32.5"
-                        cy="31"
-                        r="1.1"
-                        fill="#FFF3C4"
-                        className="sand-p3"
-                      />
+                      <circle cx="32" cy="31" r="1.2" fill="#F2CB78" className="sand-p1" />
+                      <circle cx="31.5" cy="31" r="1" fill="#D9A441" className="sand-p2" />
+                      <circle cx="32.5" cy="31" r="1.1" fill="#FFF3C4" className="sand-p3" />
                     </svg>
                   </div>
-
-                  <div className="timer-digits-wrap">
+                  <div className="mt-2 text-center">
                     <div
-                      className={`timer-digits font-mono-sp ${
-                        isCritical ? "is-low" : ""
+                      className={`font-mono text-[28px] font-bold tracking-wider leading-none ${
+                        isCritical ? "text-crimson" : "text-ivory"
                       }`}
                     >
                       {formatMMSS(remainingSec)}
                     </div>
-                    <span className="timer-sub-label font-ui">
-                      {timerSubLabel}
+                    <span className="block mt-1 font-heading text-[10.5px] text-brass/90">
+                      {isPhase1
+                        ? isCritical
+                          ? "เวลาใกล้หมดแล้ว!"
+                          : "กำลังสืบหาคำลับ"
+                        : isPhase2Paused
+                        ? "พักเวลาสอบสวนชั่วคราว"
+                        : "เวลาจับผิด (เท่าเวลาที่ใช้ทาย)"}
                     </span>
                   </div>
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setDrawerOpen(true);
-                      playTactileSound("flip", soundEnabled);
-                    }}
-                    className="ml-only-el drawer-pill-btn is-ml font-ui"
-                  >
-                    <span>
-                      📋 {isPhase2 ? "หลักฐาน" : "บันทึกคดี"} (
-                      {room.signals.length})
-                    </span>
-                  </button>
                 </div>
 
-                {/* PROP 4: TACTILE INTERACTIVE EVIDENCE CLIPBOARD */}
-                <div className="prop-clipboard">
+                {/* 4. Desktop Only: Evidence Clipboard */}
+                <div className="hidden desk:flex w-full max-w-[260px] flex-col items-center">
                   <div
-                    className={`evidence-notepad ${
-                      isPhase2 ? "is-phase2-wide" : ""
-                    }`}
+                    data-coach-target="evidence-desktop"
+                    className="relative w-full bg-gradient-to-b from-[#F8F3EA] to-[#EDE5D6] text-ink rounded-md border border-[#D5CAB6] rotate-1 shadow-[0_3px_0_#D3C8B4,0_16px_32px_rgba(0,0,0,0.56)] px-3.5 pt-4 pb-3"
                   >
-                    <svg
-                      className="notepad-paperclip"
-                      viewBox="0 0 32 52"
-                      fill="none"
-                      aria-hidden="true"
-                    >
-                      <path
-                        d="M23 14V36C23 41.5228 18.5228 46 13 46C7.47715 46 3 41.5228 3 36V12C3 7.58172 6.58172 4 11 4C15.4183 4 19 7.58172 19 12V33C19 36.3137 16.3137 39 13 39C9.68629 39 7 36.3137 7 33V15"
-                        stroke="currentColor"
-                        strokeWidth="2.8"
-                        strokeLinecap="round"
-                      />
-                    </svg>
-
-                    <div className="notepad-header">
-                      <span className="notepad-title font-ui">
+                    <div className="absolute -top-2.5 left-1/2 -translate-x-1/2 w-12 h-3.5 rounded-t bg-gradient-to-b from-brass-light to-[#9A6D1F] border border-[#6E4D12] shadow" />
+                    <div className="flex items-center justify-between border-b-2 border-crimson/70 pb-1.5 mb-1">
+                      <span className="font-heading text-xs font-bold">
                         บันทึกการสืบสวน
                       </span>
-                      {isPhase2 ? (
-                        <span className="notepad-clue-hint font-ui">
-                          แตะวงจุดสงสัย
+                      <span className="font-heading text-[10px] font-bold text-crimson">
+                        {isPhase2 ? "แตะวงจุดสงสัย" : `#${caseStr}`}
+                      </span>
+                    </div>
+                    <div className="max-h-[155px] overflow-y-auto">
+                      {renderNotepadRows()}
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Mobile 1-Line Evidence Pill (< 900px) */}
+              <button
+                type="button"
+                data-coach-target="evidence-mobile"
+                onClick={() => {
+                  setEvidenceSheetOpen(true);
+                  playTactileSound("flip", soundEnabled);
+                }}
+                className="desk:hidden w-full min-h-[44px] rounded-xl bg-black/55 border border-brass/35 px-3 py-2 flex items-center justify-between gap-2 text-xs font-heading text-ivory shrink-0 active:bg-black/75"
+              >
+                {room.signals.length === 0 ? (
+                  <>
+                    <span className="truncate">
+                      📝 บันทึกสืบสวน (0) • ยังไม่มีคำตอบ
+                    </span>
+                    <span className="shrink-0 text-brass-light font-bold">
+                      ดูทั้งหมด ▲
+                    </span>
+                  </>
+                ) : (
+                  (() => {
+                    const last = room.signals[room.signals.length - 1];
+                    const lbl =
+                      last.answer === "yes"
+                        ? "✓ ใช่"
+                        : last.answer === "no"
+                        ? "✗ ไม่ใช่"
+                        : "? ไม่รู้";
+                    const clr =
+                      last.answer === "yes"
+                        ? "text-emerald-300"
+                        : last.answer === "no"
+                        ? "text-red-300"
+                        : "text-ivory/80";
+                    return (
+                      <>
+                        <span className="truncate">
+                          📝 บันทึก ({room.signals.length}) • ล่าสุด Q{last.num}:{" "}
+                          <strong className={clr}>{lbl}</strong>
                         </span>
-                      ) : (
-                        <span className="notepad-case font-mono-sp">
-                          #{caseStr}
+                        <span className="shrink-0 text-brass-light font-bold">
+                          {isPhase2 ? "วงจุดสงสัย ▲" : "ดูทั้งหมด ▲"}
+                        </span>
+                      </>
+                    );
+                  })()
+                )}
+              </button>
+            </div>
+          )}
+
+          {/* -------------------- VIEW 2: VOTE 1 -------------------- */}
+          {isVoteA && (
+            <div className="w-full flex flex-col desk:flex-row items-center justify-center gap-5 desk:gap-8">
+              <div className="relative w-full max-w-[270px] p-4 flex flex-col items-center text-center bg-gradient-to-b from-[#FAF6EE] to-[#EAE1D1] text-ink border-[3px] border-brass border-b-[6px] border-b-[#B5A891] rounded-2xl shadow-2xl -rotate-1">
+                <span className="px-2.5 py-0.5 rounded-full bg-crimson text-ivory font-mono text-[10px] font-bold tracking-wider -mt-7 mb-2 border-2 border-ivory">
+                  SUSPECT #1 • ผู้ทายถูก
+                </span>
+                <div className="w-14 h-14 rounded-full bg-emeraldInk text-ivory text-2xl font-heading font-bold flex items-center justify-center border-4 border-brass">
+                  {guesser
+                    ? guesser.isBot
+                      ? "🤖"
+                      : Array.from(guesser.name)[0]
+                    : "?"}
+                </div>
+                <h2 className="font-heading text-xl font-bold mt-2">
+                  {guesser?.name ?? "ผู้ทายถูก"}
+                </h2>
+                <p className="font-heading text-xs text-ink-soft mt-0.5">
+                  ทายคำลับถูกในเวลา{" "}
+                  <strong className="font-mono text-ink">
+                    {formatMMSS(room.phase2DurationSec)}
+                  </strong>
+                </p>
+                <div className="w-full mt-3 pt-2 border-t border-dashed border-ink/20 flex justify-between items-center text-xs">
+                  <span className="text-ink-soft">คำลับประจำรอบ</span>
+                  <span className="font-heading px-2 py-0.5 rounded bg-[#230E12] text-brass-light font-bold">
+                    {revealedWord}
+                  </span>
+                </div>
+              </div>
+
+              <div className="flex flex-col items-center text-center max-w-sm gap-2">
+                <div className="px-3 py-1 rounded-full bg-black/45 border border-brass/35 font-mono text-[10.5px] text-brass-light">
+                  VOTE 1 OF 2 • SECRET BALLOT
+                </div>
+                <h3 className="font-heading text-lg desk:text-xl font-bold">
+                  ตัดสินผู้ทายถูก:{" "}
+                  <span className="text-brass-light underline">
+                    {guesser?.name ?? ""}
+                  </span>{" "}
+                  คือ Insider หรือไม่?
+                </h3>
+                <p className="text-xs desk:text-sm text-ivory/80">
+                  หากเสียงส่วนใหญ่ “สงสัย” จะเปิดไพ่เฉลยทันที
+                </p>
+                <div className="w-full rounded-xl bg-black/45 border border-brass/30 px-3.5 py-2 flex justify-between font-heading text-xs">
+                  <span>ลงคะแนนแล้ว</span>
+                  <strong className="font-mono text-brass-light">
+                    {room.voteASubmittedIds.length} / {room.players.length} คน
+                  </strong>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* -------------------- VIEW 3: VOTE 2 -------------------- */}
+          {isVoteB && (
+            <div className="w-full flex flex-col items-center gap-3">
+              <div className="flex flex-wrap justify-center gap-1.5">
+                <span className="font-heading px-2.5 py-0.5 rounded-full bg-emeraldInk/25 border border-emeraldInk/70 text-emerald-200 text-[11px]">
+                  ✓ {guesser?.name ?? ""} รอดจากโหวต 1
+                  {room.voteAResult
+                    ? ` (ใช่ ${room.voteAResult.yesCount} / ไม่ใช่ ${room.voteAResult.noCount})`
+                    : ""}
+                </span>
+                <span className="font-heading px-2.5 py-0.5 rounded-full bg-black/45 border border-brass/35 text-brass-light text-[11px]">
+                  คำลับ: {revealedWord}
+                </span>
+                <span className="font-mono px-2.5 py-0.5 rounded-full bg-crimson/20 border border-crimson/55 text-[11px]">
+                  ลงคะแนน {room.voteBSubmittedIds.length} /{" "}
+                  {room.players.length}
+                </span>
+              </div>
+
+              <h2 className="font-heading text-base desk:text-lg font-bold text-center">
+                {room.tieCandidates ? (
+                  <>
+                    คะแนนเสมอกัน!{" "}
+                    <span className="text-brass-light">
+                      {guesser?.name ?? ""}
+                    </span>{" "}
+                    เป็นผู้ชี้ขาด
+                  </>
+                ) : (
+                  <>
+                    แตะเลือกผู้ต้องสงสัยที่คิดว่าเป็น{" "}
+                    <span className="text-crimson">INSIDER</span>
+                  </>
+                )}
+              </h2>
+
+              <div
+                data-coach-target="v2-grid"
+                className="w-full max-w-2xl grid grid-cols-2 desk:grid-cols-4 gap-2.5 rounded-2xl p-1"
+              >
+                {vote2Candidates.map((p) => {
+                  const isSelf = !room.tieCandidates && p.id === currentPlayerId;
+                  const isAccused = p.id === v2TargetId;
+                  const tieVotes = room.voteBCounts?.[p.id];
+                  const disabledCard = !canPickV2 || busyAction || isSelf;
+                  const initial = Array.from(p.name)[0] ?? "?";
+
+                  return (
+                    <button
+                      key={p.id}
+                      type="button"
+                      disabled={disabledCard}
+                      onClick={() => {
+                        if (disabledCard) return;
+                        setV2TargetId(p.id);
+                        playTactileSound("card", soundEnabled);
+                      }}
+                      className={`relative min-h-[108px] rounded-2xl border-2 border-b-[5px] px-2.5 py-3 flex flex-col items-center justify-center text-center gap-1.5 transition ${
+                        isSelf
+                          ? "bg-ivory/60 border-ink/10 border-b-ink/20 text-ink/50 cursor-not-allowed"
+                          : isAccused
+                          ? "bg-gradient-to-b from-[#FAF6EE] to-[#EAE1D1] text-ink border-crimson border-b-[#8F1520] ring-2 ring-crimson/80 -translate-y-0.5 shadow-xl"
+                          : "bg-gradient-to-b from-[#FAF6EE] to-[#EAE1D1] text-ink border-ink/15 border-b-[#C5B9A3] shadow-lg"
+                      }`}
+                    >
+                      {isAccused && (
+                        <span className="absolute -top-2.5 right-2 px-2 py-0.5 rounded-full bg-crimson text-ivory font-heading text-[10px] font-bold border border-ivory">
+                          🎯 ชี้ตัว
                         </span>
                       )}
-                    </div>
+                      {isSelf && (
+                        <span className="absolute -top-2.5 right-2 px-2 py-0.5 rounded-full bg-ink text-ivory font-heading text-[10px] font-bold">
+                          ตัวคุณเอง
+                        </span>
+                      )}
+                      <span className="w-10 h-10 rounded-full bg-[#2B1015] text-brass-light text-base font-heading font-bold flex items-center justify-center border-2 border-brass/70">
+                        {p.isBot ? "🤖" : initial}
+                      </span>
+                      <strong className="font-heading text-sm truncate w-full">
+                        {p.name}
+                      </strong>
+                      <span className="text-[11px] text-ink-soft">
+                        {isSelf
+                          ? "ห้ามโหวตตัวเอง"
+                          : room.tieCandidates && tieVotes !== undefined
+                          ? `ได้ ${tieVotes} โหวต`
+                          : p.isBot
+                          ? "บอท"
+                          : "ผู้ต้องสงสัย"}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
-                    <div className="notepad-list">{renderNotepadRows()}</div>
-                  </div>
-                </div>
-
-                <button
-                  type="button"
+          {/* -------------------- VIEW 4: VERDICT / TIMEOUT -------------------- */}
+          {isVerdict && room.verdict && (
+            <div className="w-full flex flex-col desk:flex-row items-center justify-center gap-5 desk:gap-8">
+              <div className="flex flex-col items-center gap-1.5 shrink-0">
+                <div
+                  role="button"
+                  tabIndex={0}
+                  data-coach-target="verdict-card"
                   onClick={() => {
-                    setDrawerOpen(true);
+                    setVerdictRevealed((v) => !v);
                     playTactileSound("flip", soundEnabled);
                   }}
-                  className="mp-only-el drawer-pill-btn font-ui"
-                >
-                  <span>
-                    📋 {isPhase2 ? "บันทึกหลักฐาน" : "บันทึกคดี"} (
-                    {room.signals.length})
-                  </span>
-                </button>
-              </div>
-            )}
-
-            {/* ============================================================
-                 MAT VIEW 1: VOTE 1 — GUESSER VOTE (ตัดสินคนทายถูก)
-                 ============================================================ */}
-            {isVoteA && (
-              <div className="vote1-layout">
-                {/* Suspect Spotlight Dossier */}
-                <div className="suspect-dossier-card">
-                  <span className="suspect-dossier-pill font-mono-sp">
-                    SUSPECT #1 • ผู้ทายถูก
-                  </span>
-
-                  <div className="suspect-dossier-avatar font-ui">
-                    {guesser ? (guesser.isBot ? "🤖" : Array.from(guesser.name)[0]) : "?"}
-                  </div>
-
-                  <h2 className="suspect-dossier-name font-ui">
-                    {guesser?.name ?? "ผู้ทายถูก"}
-                  </h2>
-                  <p className="suspect-dossier-time font-ui">
-                    ทายคำลับถูกในเวลา{" "}
-                    <strong className="font-mono-sp" style={{ color: "#1C1917" }}>
-                      {formatMMSS(room.phase2DurationSec)}
-                    </strong>
-                  </p>
-
-                  <div className="suspect-dossier-word-row">
-                    <span style={{ color: "#5C544E" }}>คำลับประจำรอบ</span>
-                    <span className="suspect-dossier-word-chip font-ui">
-                      {revealedWord}
-                    </span>
-                  </div>
-                </div>
-
-                {/* Question Prompt & Secret Ballot Box */}
-                <div className="vote1-prompt-col">
-                  <div className="vote1-kicker-pill font-mono-sp">
-                    VOTE 1 OF 2 • SECRET BALLOT
-                  </div>
-
-                  <h3 className="vote1-heading font-ui">
-                    ตัดสินผู้ทายถูก:{" "}
-                    <span className="vote1-guesser-hl">
-                      &ldquo;{guesser?.name ?? ""}&rdquo;
-                    </span>{" "}
-                    คือ Insider หรือไม่?
-                  </h3>
-
-                  <p className="vote1-desc font-body">
-                    คะแนนโหวตจะถูกปิดเป็นความลับจนกว่าทุกคนจะลงคะแนนครบ
-                    หากเสียงส่วนใหญ่{" "}
-                    <strong>&ldquo;สงสัย{guesser?.name ?? ""}&rdquo;</strong>{" "}
-                    จะเปิดไพ่เฉลยทันที
-                  </p>
-
-                  <div className="ballot-box-card">
-                    <div className="ballot-box-head font-ui">
-                      <span style={{ color: "rgba(245, 239, 228, 0.75)" }}>
-                        สถานะการลงคะแนน
-                      </span>
-                      <strong
-                        className="font-mono-sp"
-                        style={{ color: "#F2CB78" }}
-                      >
-                        {room.voteASubmittedIds.length} / {room.players.length}{" "}
-                        คน
-                      </strong>
-                    </div>
-
-                    <div className="ballot-tokens-row">
-                      {room.players.map((p, i) => {
-                        const isCast = i < room.voteASubmittedIds.length;
-                        return (
-                          <div
-                            key={p.id}
-                            className={`ballot-token font-mono-sp ${
-                              isCast ? "ballot-cast" : "ballot-pending"
-                            }`}
-                          >
-                            {isCast ? "✓" : "•"}
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {/* ============================================================
-                 MAT VIEW 2: VOTE 2 — POINTING / ACCUSATION VOTE
-                 ============================================================ */}
-            {isVoteB && (
-              <div className="mat-vote2">
-                <div className="vote2-badges-row">
-                  <span className="v2-pill-green font-ui">
-                    ✓ {guesser?.name ?? ""} รอดตัวจากโหวต 1
-                    {room.voteAResult
-                      ? ` (ใช่ ${room.voteAResult.yesCount} / ไม่ใช่ ${room.voteAResult.noCount})`
-                      : ""}
-                  </span>
-                  <span className="v2-pill-brass font-ui">
-                    คำลับ: {revealedWord}
-                  </span>
-                  <span className="v2-pill-crimson font-mono-sp">
-                    ลงคะแนน {room.voteBSubmittedIds.length} /{" "}
-                    {room.players.length}
-                  </span>
-                </div>
-
-                <div>
-                  <h2 className="vote2-title font-ui">
-                    {room.tieCandidates ? (
-                      <>
-                        คะแนนโหวตเสมอกัน!{" "}
-                        <span style={{ color: "#F2CB78" }}>
-                          {guesser?.name ?? ""}
-                        </span>{" "}
-                        เป็นผู้ชี้ขาด
-                      </>
-                    ) : (
-                      <>
-                        แตะเลือกผู้ต้องสงสัยที่คิดว่าเป็น{" "}
-                        <span style={{ color: "#D92B3A" }}>INSIDER</span>
-                      </>
-                    )}
-                  </h2>
-                  <p className="vote2-subtitle font-body">
-                    {room.tieCandidates
-                      ? "ผู้ทายคำถูกเลือกผู้ที่ได้คะแนนสูงสุดคนใดคนหนึ่งเพื่อปิดคดี"
-                      : `(ยกเว้น ${masterPlayer?.name ?? "Master"} ที่เป็น Master และ ${guesser?.name ?? "ผู้ทายถูก"} ที่ผ่านการโหวตรอบแรกแล้ว)`}
-                  </p>
-                </div>
-
-                <div className="vote2-grid">
-                  {vote2Candidates.map((p) => {
-                    const initial = Array.from(p.name)[0] ?? "?";
-                    const isAccused = p.id === v2TargetId;
-                    const tieVotes = room.voteBCounts?.[p.id];
-
-                    return (
-                      <button
-                        key={p.id}
-                        type="button"
-                        disabled={!canPickV2 || busyAction}
-                        onClick={() => {
-                          if (!canPickV2) return;
-                          setV2TargetId(p.id);
-                          playTactileSound("card", soundEnabled);
-                        }}
-                        className={`suspect-pick-card ${
-                          isAccused ? "is-accused" : ""
-                        }`}
-                      >
-                        {isAccused && (
-                          <span className="suspect-pick-badge font-ui">
-                            🎯 ชี้ตัว
-                          </span>
-                        )}
-                        <span className="suspect-pick-avatar font-ui">
-                          {p.isBot ? "🤖" : initial}
-                        </span>
-                        <strong className="suspect-pick-name font-ui">
-                          {p.name}
-                        </strong>
-                        <span className="suspect-pick-sub font-body">
-                          {room.tieCandidates && tieVotes !== undefined
-                            ? `ได้ ${tieVotes} โหวต`
-                            : p.isBot
-                            ? "บอทผู้ต้องสงสัย"
-                            : "ผู้ต้องสงสัย"}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-
-            {/* ============================================================
-                 MAT VIEW 3: VERDICT / TIMEOUT — REVEAL & CASE SUMMARY
-                 ============================================================ */}
-            {isVerdict && room.verdict && (
-              <div className="verdict-layout">
-                {/* Left: 3D Flipped True Insider Card */}
-                <div className="verdict-card-col">
-                  <span className="prop-kicker font-mono-sp">
-                    เปิดไพ่เฉลยตัวจริง
-                  </span>
-                  <div
-                    role="button"
-                    tabIndex={0}
-                    onClick={() => {
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
                       setVerdictRevealed((v) => !v);
                       playTactileSound("flip", soundEnabled);
-                    }}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" || e.key === " ") {
-                        e.preventDefault();
-                        setVerdictRevealed((v) => !v);
-                        playTactileSound("flip", soundEnabled);
-                      }
-                    }}
-                    className={`verdict-card-scene ${
-                      verdictRevealed ? "is-revealed" : ""
-                    }`}
-                    title="คลิกเพื่อพลิกไพ่ดูอีกครั้ง"
-                  >
-                    <div className="verdict-card-inner">
-                      <div className="verdict-card-face verdict-back">
-                        <span
-                          className="font-mono-sp"
-                          style={{
-                            fontSize: "12px",
-                            fontWeight: 700,
-                            letterSpacing: "0.18em",
-                            color: "rgba(245, 239, 228, 0.9)",
-                            border: "1px solid rgba(245, 239, 228, 0.7)",
-                            padding: "4px 8px",
-                            borderRadius: "4px",
-                            transform: "rotate(-6deg)",
-                          }}
-                        >
-                          CLASSIFIED
-                        </span>
-                      </div>
-
-                      <div className="verdict-card-face verdict-front">
-                        <div className="verdict-front-head font-mono-sp">
-                          <span>ROLE REVEAL</span>
-                          <span>★</span>
-                        </div>
-
-                        <svg
-                          width="64"
-                          height="64"
-                          viewBox="0 0 80 80"
-                          fill="none"
-                          aria-hidden="true"
-                        >
-                          <polygon
-                            points="40,10 68,58 12,58"
-                            fill="#18060A"
-                            fillOpacity="0.65"
-                            stroke="#F2CB78"
-                            strokeWidth="2"
-                            strokeLinejoin="round"
-                          />
-                          <path
-                            d="M22 43 Q40 30 58 43 Q40 56 22 43 Z"
-                            fill="#F5EFE4"
-                          />
-                          <circle cx="40" cy="43" r="6.5" fill="#D92B3A" />
-                          <circle cx="40" cy="43" r="2.8" fill="#1C1917" />
-                        </svg>
-
-                        <div style={{ width: "100%" }}>
-                          <div
-                            className="font-mono-sp"
-                            style={{
-                              fontSize: "12px",
-                              fontWeight: 700,
-                              letterSpacing: "0.2em",
-                              color: "#F2CB78",
-                              textTransform: "uppercase",
-                            }}
-                          >
-                            INSIDER
-                          </div>
-                          <div className="verdict-insider-name font-ui">
-                            {insiderPlayerRevealed?.name ?? "—"}
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Right: Giant Verdict Stamp + Case Summary Dossier */}
-                <div className="verdict-summary-col">
-                  <div
-                    className={`verdict-stamp font-ui ${
-                      room.verdict.winners === "citizens"
-                        ? "vstamp-win"
-                        : room.verdict.winners === "insider"
-                        ? "vstamp-insider"
-                        : "vstamp-timeout"
-                    }`}
-                  >
-                    <span>
-                      {room.verdict.winners === "citizens"
-                        ? `🏆 CASE SOLVED • ${room.verdict.title}`
-                        : room.verdict.winners === "insider"
-                        ? `👁️ INSIDER ESCAPED • ${room.verdict.title}`
-                        : `⏳ TIME’S UP • ${room.verdict.title}`}
-                    </span>
-                  </div>
-
-                  <p className="verdict-subtitle font-body">
-                    {room.verdict.detail}
-                  </p>
-
-                  <div className="summary-dossier">
-                    <div className="summary-dossier-head">
-                      <span className="font-ui" style={{ fontWeight: 700 }}>
-                        สรุปสำนวนคดี #{caseStr}
-                      </span>
-                      <span
-                        className="font-mono-sp"
-                        style={{
-                          fontSize: "10px",
-                          fontWeight: 700,
-                          color: "#C82333",
-                        }}
-                      >
-                        CASE CLOSED
-                      </span>
-                    </div>
-
-                    <div className="summary-dossier-grid">
-                      <div className="summary-stat-box">
-                        <span
-                          style={{
-                            fontSize: "10px",
-                            color: "#5C544E",
-                            display: "block",
-                          }}
-                        >
-                          คำลับประจำรอบ
-                        </span>
-                        <strong
-                          className="font-ui"
-                          style={{ fontSize: "14px", color: "#C82333" }}
-                        >
-                          {room.verdict.word}
-                        </strong>
-                      </div>
-                      <div className="summary-stat-box">
-                        <span
-                          style={{
-                            fontSize: "10px",
-                            color: "#5C544E",
-                            display: "block",
-                          }}
-                        >
-                          เวลาที่ใช้ทาย
-                        </span>
-                        <strong
-                          className="font-mono-sp"
-                          style={{ fontSize: "14px", color: "#1C1917" }}
-                        >
-                          {room.status === "timeout"
-                            ? `${formatMMSS(phase1Total)} (หมดเวลา)`
-                            : formatMMSS(room.phase2DurationSec)}
-                        </strong>
-                      </div>
-                    </div>
-
-                    <div style={{ paddingTop: "2px" }}>
-                      <span
-                        className="font-ui"
-                        style={{
-                          fontSize: "10.5px",
-                          fontWeight: 700,
-                          color: "#5C544E",
-                          display: "block",
-                          marginBottom: "6px",
-                        }}
-                      >
-                        สรุปผลโหวต (ใครชี้ใคร)
-                      </span>
-                      <div className="summary-votes-pills">
-                        {room.verdict.voteBreakdown &&
-                        room.verdict.voteBreakdown.length > 0 ? (
-                          room.verdict.voteBreakdown.map((v, i) => (
-                            <span
-                              key={i}
-                              className={`vote-chip font-ui ${
-                                v.hit ? "is-hit" : ""
-                              }`}
-                            >
-                              {v.voterName} → <strong>{v.targetName}</strong>{" "}
-                              {v.hit ? "✓" : ""}
-                            </span>
-                          ))
-                        ) : (
-                          <span
-                            style={{
-                              fontSize: "12px",
-                              color: "#5C544E",
-                              fontStyle: "italic",
-                            }}
-                          >
-                            {room.status === "timeout"
-                              ? "ไม่มีการโหวตเนื่องจากหมดเวลาใน Phase I"
-                              : `คำลับประจำรอบคือ "${room.verdict.word}"`}
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            )}
-          </section>
-
-          {/* ================================================================
-               ZONE 3: RECESSED TABLE-RIM TRAY (ADAPTS TO ALL PHASES)
-               ================================================================ */}
-          <section className="table-rim-tray" aria-label="แผงควบคุมการเล่น">
-            {/* ROLE REVEAL TRAY */}
-            {isRoleReveal && (
-              <div className="tray-row-desktop">
-                <button
-                  type="button"
-                  onClick={handleRoleRevealFlip}
-                  className="reveal-flip-tile"
-                >
-                  <span style={{ fontSize: "20px", lineHeight: 1 }}>
-                    {isCardFlipped ? "🙈" : "👁️"}
-                  </span>
-                  <div style={{ textAlign: "left" }}>
-                    <span
-                      className="font-ui"
-                      style={{
-                        display: "block",
-                        fontSize: "14px",
-                        fontWeight: 700,
-                        color: "#1C1917",
-                        lineHeight: 1.2,
-                      }}
-                    >
-                      {isCardFlipped
-                        ? "คว่ำซ่อนไพ่บทบาท"
-                        : hasPeekedRole
-                        ? "แง้มดูบทบาทอีกครั้ง"
-                        : "เปิดดูไพ่บทบาท"}
-                    </span>
-                    <span
-                      className="font-body"
-                      style={{
-                        display: "block",
-                        fontSize: "11px",
-                        color: "#5C544E",
-                      }}
-                    >
-                      {isCardFlipped
-                        ? "ซ่อนหน้าไพ่หากมีเพื่อนอยู่ใกล้"
-                        : "แตะอีกครั้งเพื่อคว่ำซ่อนทันที"}
-                    </span>
-                  </div>
-                </button>
-
-                <div className="tray-divider" />
-
-                <div className="wax-seal-wrap">
-                  <button
-                    type="button"
-                    disabled={busyAction || isSelfRoleReady}
-                    onClick={handleConfirmRoleReady}
-                    className={`wax-seal-btn ${
-                      isSelfRoleReady
-                        ? "is-confirmed"
-                        : !hasPeekedRole
-                        ? "is-locked-hint"
-                        : ""
-                    }`}
-                    title={
-                      isSelfRoleReady
-                        ? "คุณยืนยันพร้อมแล้ว รอเพื่อนที่เหลือ"
-                        : "กดเมื่อดูบทบาทเสร็จแล้ว"
                     }
-                  >
-                    <span className="wax-seal-icon">
-                      {isSelfRoleReady ? "⏳" : "✓"}
-                    </span>
-                    <span className="wax-seal-label font-ui">
-                      {isSelfRoleReady
-                        ? `รอเพื่อน (${roleReadyIds.length}/${room.players.length})`
-                        : "พร้อมเริ่มเกม"}
-                    </span>
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {/* PHASE I — MASTER POV */}
-            {isPhase1 && isMaster && (
-              <div className="master-tray-layout">
-                <div className="answer-tiles-group">
-                  <button
-                    type="button"
-                    disabled={busyAction}
-                    onClick={() => onAction("stamp", { answer: "yes" })}
-                    className={`answer-tile tile-yes ${
-                      depressedKey === "yes" ? "is-pressed" : ""
-                    }`}
-                  >
-                    <span className="desktop-keycap tile-keycap font-mono-sp">
-                      [1]
-                    </span>
-                    <span className="tile-symbol is-yes">✓</span>
-                    <span className="tile-label font-ui">ใช่ (YES)</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    disabled={busyAction}
-                    onClick={() => onAction("stamp", { answer: "no" })}
-                    className={`answer-tile tile-no ${
-                      depressedKey === "no" ? "is-pressed" : ""
-                    }`}
-                  >
-                    <span className="desktop-keycap tile-keycap font-mono-sp">
-                      [2]
-                    </span>
-                    <span className="tile-symbol is-no">✗</span>
-                    <span className="tile-label font-ui">ไม่ใช่ (NO)</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    disabled={busyAction}
-                    onClick={() => onAction("stamp", { answer: "maybe" })}
-                    className={`answer-tile tile-unknown ${
-                      depressedKey === "maybe" ? "is-pressed" : ""
-                    }`}
-                  >
-                    <span className="desktop-keycap tile-keycap font-mono-sp">
-                      [3]
-                    </span>
-                    <span className="tile-symbol is-unknown">?</span>
-                    <span className="tile-label font-ui">ไม่รู้</span>
-                  </button>
-                </div>
-
-                <div className="tray-divider" />
-
-                <div className="wax-seal-wrap">
-                  <button
-                    type="button"
-                    disabled={busyAction}
-                    onClick={() => onSetPickingGuesser(true)}
-                    className={`wax-seal-btn ${
-                      depressedKey === "found" ? "is-pressed" : ""
-                    }`}
-                    title="กดเมื่อมีคนพูดคำลับถูกใน Discord"
-                  >
-                    <span className="wax-seal-icon">🎯</span>
-                    <span className="wax-seal-label font-ui">ทายถูกแล้ว!</span>
-                  </button>
-                  <span className="desktop-keycap wax-keycap font-mono-sp">
-                    [ENTER]
-                  </span>
-                </div>
-              </div>
-            )}
-
-            {/* PHASE I — INSIDER / COMMONER POV */}
-            {isPhase1 && !isMaster && (
-              <div className="non-master-tray">
-                <div className="non-master-hint-row">
-                  <span style={{ fontSize: "18px" }}>
-                    {role === "insider" ? "👁️" : "🔍"}
-                  </span>
-                  <p className="non-master-hint-text font-ui">
-                    {role === "insider"
-                      ? "คุณคือ Insider — คอยชี้นำอย่างแนบเนียน (แตะชื่อเพื่อนด้านบนเพื่อปักหมุด)"
-                      : "แตะที่ชื่อเพื่อนด้านบนเพื่อปักหมุดคนน่าสงสัย"}
-                  </p>
-                </div>
-                <div className="tray-action-row">
-                  <button
-                    type="button"
-                    disabled={busyAction}
-                    onClick={() => onAction("ping_hand")}
-                    className="tray-pill-btn is-amber font-ui"
-                  >
-                    <span>✋</span>
-                    <span>ขอจังหวะถาม</span>
-                    <span
-                      className="desktop-keycap font-mono-sp"
-                      style={{ fontSize: "10px", opacity: 0.75 }}
-                    >
-                      [SPC]
-                    </span>
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {/* PHASE II — MASTER / HOST POV */}
-            {isPhase2 && (isMaster || isHost) && (
-              <div className="master-tray-layout">
-                <div className="tiles-group-2">
-                  <button
-                    type="button"
-                    disabled={busyAction}
-                    onClick={() => {
-                      playTactileSound("flip", soundEnabled);
-                      onAction("ping_hand");
-                    }}
-                    className={`action-tile tile-brass ${
-                      isSelfRaisingHand ? "is-raised" : ""
-                    }`}
-                  >
-                    <span className="desktop-keycap tile-keycap font-mono-sp">
-                      [H]
-                    </span>
-                    <span className="tile-symbol">✋</span>
-                    <span className="tile-label font-ui">ขอพูดแย้ง</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    disabled={busyAction}
-                    onClick={() => {
-                      playTactileSound("flip", soundEnabled);
-                      onAction("toggle_phase2_pause");
-                    }}
-                    className="action-tile tile-slate"
-                  >
-                    <span className="desktop-keycap tile-keycap font-mono-sp">
-                      [SPACE]
-                    </span>
-                    <span className="tile-symbol">
-                      {isPhase2Paused ? "▶" : "⏸"}
-                    </span>
-                    <span className="tile-label font-ui">
-                      {isPhase2Paused ? "เดินเวลาต่อ" : "พักเวลา"}
-                    </span>
-                  </button>
-                </div>
-
-                <div className="tray-divider" />
-
-                <div className="wax-seal-wrap">
-                  <button
-                    type="button"
-                    disabled={busyAction}
-                    onClick={() => {
-                      playTactileSound("chime", soundEnabled);
-                      onAction("start_vote");
-                    }}
-                    className="wax-seal-btn"
-                  >
-                    <span className="wax-seal-icon">⚖️</span>
-                    <span className="wax-seal-label font-ui">
-                      เข้าสู่โหวต 1
-                    </span>
-                  </button>
-                  <span className="desktop-keycap wax-keycap font-mono-sp">
-                    [ENTER]
-                  </span>
-                </div>
-              </div>
-            )}
-
-            {/* PHASE II — INSIDER / COMMONER POV */}
-            {isPhase2 && !isMaster && !isHost && (
-              <div className="master-tray-layout">
-                <div className="tiles-group-2">
-                  <button
-                    type="button"
-                    disabled={busyAction}
-                    onClick={() => {
-                      playTactileSound("flip", soundEnabled);
-                      onAction("ping_hand");
-                    }}
-                    className={`action-tile tile-brass ${
-                      isSelfRaisingHand ? "is-raised" : ""
-                    }`}
-                  >
-                    <span className="tile-symbol">✋</span>
-                    <span className="tile-label font-ui">ยกมือขอพูดแย้ง</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    disabled={busyAction}
-                    onClick={() => {
-                      playTactileSound("pin", soundEnabled);
-                      onAction("toggle_ready_vote");
-                    }}
-                    className={`action-tile tile-emerald ${
-                      isSelfReadyVote ? "is-ready-active" : ""
-                    }`}
-                  >
-                    <span className="tile-symbol">✓</span>
-                    <span className="tile-label font-ui">
-                      {isSelfReadyVote
-                        ? `คุณพร้อมโหวตแล้ว (${readyToVoteIds.length}/${nonMasterCount})`
-                        : `พร้อมโหวตแล้ว (${readyToVoteIds.length}/${nonMasterCount})`}
-                    </span>
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {/* TRAY 1: VOTE 1 BALLOTS + WAX SEAL CONFIRM */}
-            {isVoteA && (
-              <div className="tray-row-desktop">
-                {hasVotedA ? (
-                  <div className="v2-selected-box">
-                    <div>
-                      <span
-                        className="font-mono-sp"
-                        style={{
-                          fontSize: "10px",
-                          color: "#F2CB78",
-                          textTransform: "uppercase",
-                          display: "block",
-                        }}
-                      >
-                        VOTE 1 LOCKED
+                  }}
+                  title="คลิกเพื่อพลิกไพ่ดูอีกครั้ง"
+                  className={`card-scene w-[144px] h-[200px] desk:w-[172px] desk:h-[240px] cursor-pointer ${
+                    verdictRevealed ? "is-revealed" : ""
+                  }`}
+                >
+                  <div className="card-inner">
+                    <div className="card-face rounded-xl overflow-hidden shadow-2xl bg-gradient-to-br from-[#C82333] to-[#6D1018] border-4 border-ivory flex items-center justify-center">
+                      <span className="font-mono text-xs font-bold tracking-[0.18em] border border-ivory/75 px-2.5 py-1 rounded -rotate-6">
+                        CLASSIFIED
                       </span>
-                      <strong className="font-ui" style={{ fontSize: "15px" }}>
-                        ✓ ลงคะแนนโหวต 1 แล้ว — รอเพื่อนที่เหลือ (
-                        {room.voteASubmittedIds.length}/{room.players.length})
-                      </strong>
                     </div>
-                    <span style={{ fontSize: "22px" }}>🗳️</span>
-                  </div>
-                ) : (
-                  <>
-                    <div className="ballot-group">
-                      <button
-                        type="button"
-                        disabled={busyAction}
-                        onClick={() => {
-                          setV1Choice("suspect");
-                          playTactileSound("card", soundEnabled);
-                        }}
-                        className={`ballot-tile tile-suspect ${
-                          v1Choice === "suspect" ? "is-picked-suspect" : ""
-                        }`}
-                      >
-                        <span
-                          style={{ fontSize: "18px", lineHeight: 1 }}
-                          aria-hidden="true"
-                        >
-                          🎯
-                        </span>
-                        <span
-                          className="font-ui"
-                          style={{
-                            fontSize: "13.5px",
-                            fontWeight: 700,
-                            color: "#C82333",
-                          }}
-                        >
-                          สงสัย{guesser?.name ?? ""} (ชี้ตัว!)
-                        </span>
-                        <span
-                          className="font-body"
-                          style={{ fontSize: "10.5px", color: "#5C544E" }}
-                        >
-                          คิดว่าเป็น Insider
-                        </span>
-                      </button>
-
-                      <button
-                        type="button"
-                        disabled={busyAction}
-                        onClick={() => {
-                          setV1Choice("clear");
-                          playTactileSound("card", soundEnabled);
-                        }}
-                        className={`ballot-tile tile-clear ${
-                          v1Choice === "clear" ? "is-picked-clear" : ""
-                        }`}
-                      >
-                        <span
-                          style={{ fontSize: "18px", lineHeight: 1 }}
-                          aria-hidden="true"
-                        >
-                          🛡️
-                        </span>
-                        <span
-                          className="font-ui"
-                          style={{
-                            fontSize: "13.5px",
-                            fontWeight: 700,
-                            color: "#227A5B",
-                          }}
-                        >
-                          ปล่อยผ่าน (บริสุทธิ์)
-                        </span>
-                        <span
-                          className="font-body"
-                          style={{ fontSize: "10.5px", color: "#5C544E" }}
-                        >
-                          ไปชี้ตัวคนอื่นในโหวต 2
-                        </span>
-                      </button>
-                    </div>
-
-                    <div className="tray-divider" />
-
-                    <div className="wax-seal-wrap">
-                      <button
-                        type="button"
-                        disabled={!v1Choice || busyAction}
-                        onClick={handleConfirmVoteA}
-                        className="wax-seal-btn"
-                      >
-                        <span className="wax-seal-icon">🗳️</span>
-                        <span className="wax-seal-label font-ui">
-                          ยืนยันโหวต
-                        </span>
-                      </button>
-                    </div>
-                  </>
-                )}
-              </div>
-            )}
-
-            {/* TRAY 2: VOTE 2 TARGET SUMMARY + WAX SEAL ACCUSE */}
-            {isVoteB && (
-              <div className="tray-row-desktop">
-                {room.tieCandidates && currentPlayerId !== room.guesserId ? (
-                  <div className="v2-selected-box">
-                    <div>
-                      <span
-                        className="font-mono-sp"
-                        style={{
-                          fontSize: "10px",
-                          color: "#F2CB78",
-                          textTransform: "uppercase",
-                          display: "block",
-                        }}
-                      >
-                        TIE-BREAKER
-                      </span>
-                      <strong className="font-ui" style={{ fontSize: "15px" }}>
-                        ⚖️ คะแนนเสมอกัน! รอ {guesser?.name ?? "ผู้ทายถูก"}{" "}
-                        ชี้ขาดผล...
-                      </strong>
-                    </div>
-                    <span style={{ fontSize: "22px" }}>⚖️</span>
-                  </div>
-                ) : !room.tieCandidates && hasVotedB ? (
-                  <div className="v2-selected-box">
-                    <div>
-                      <span
-                        className="font-mono-sp"
-                        style={{
-                          fontSize: "10px",
-                          color: "#F2CB78",
-                          textTransform: "uppercase",
-                          display: "block",
-                        }}
-                      >
-                        VOTE 2 LOCKED
-                      </span>
-                      <strong className="font-ui" style={{ fontSize: "15px" }}>
-                        ✓ ยืนยันการชี้ตัวแล้ว — รอเพื่อนที่เหลือ (
-                        {room.voteBSubmittedIds.length}/{room.players.length})
-                      </strong>
-                    </div>
-                    <span style={{ fontSize: "22px" }}>⚖️</span>
-                  </div>
-                ) : (
-                  <>
-                    <div className="v2-selected-box">
-                      <div style={{ minWidth: 0 }}>
-                        <span
-                          className="font-mono-sp"
-                          style={{
-                            fontSize: "10px",
-                            color: "rgba(217, 164, 65, 0.8)",
-                            textTransform: "uppercase",
-                            display: "block",
-                          }}
-                        >
-                          {room.tieCandidates
-                            ? "ผู้ต้องสงสัยที่คุณชี้ขาด"
-                            : "ผู้ต้องสงสัยที่คุณเลือก"}
-                        </span>
-                        <strong
-                          className="font-ui"
-                          style={{
-                            fontSize: "15px",
-                            color: "#F5EFE4",
-                            display: "block",
-                            whiteSpace: "nowrap",
-                            overflow: "hidden",
-                            textOverflow: "ellipsis",
-                          }}
-                        >
-                          {selectedV2Candidate
-                            ? `ชี้ตัว “${selectedV2Candidate.name}” เป็น Insider`
-                            : "ยังไม่ได้เลือก (แตะการ์ดด้านบน)"}
-                        </strong>
+                    <div className="card-face card-face-front rounded-xl overflow-hidden shadow-2xl bg-gradient-to-br from-[#B81D2B] via-[#630D16] to-[#1D0B0F] border-4 border-brass flex flex-col items-center justify-between p-3 text-center">
+                      <div className="w-full flex justify-between font-mono text-[9.5px] text-brass-light border-b border-brass/35 pb-1">
+                        <span>ROLE REVEAL</span>
+                        <span>★</span>
                       </div>
-                      <span
-                        style={{
-                          fontSize: "24px",
-                          opacity: selectedV2Candidate ? 1 : 0.45,
-                          flexShrink: 0,
-                        }}
-                      >
-                        🎯
-                      </span>
+                      <div className="text-4xl desk:text-5xl my-auto">👁️</div>
+                      <div className="w-full">
+                        <div className="font-mono text-[11px] font-bold tracking-[0.2em] text-brass-light">
+                          INSIDER
+                        </div>
+                        <div className="mt-1 px-2 py-1 rounded-md bg-ivory text-ink font-heading text-sm font-bold truncate">
+                          {insiderPlayerRevealed?.name ?? "—"}
+                        </div>
+                      </div>
                     </div>
-
-                    <div className="tray-divider" />
-
-                    <div className="wax-seal-wrap">
-                      <button
-                        type="button"
-                        disabled={!v2TargetId || busyAction}
-                        onClick={handleConfirmVoteB}
-                        className="wax-seal-btn"
-                      >
-                        <span className="wax-seal-icon">⚖️</span>
-                        <span className="wax-seal-label font-ui">
-                          {room.tieCandidates ? "ชี้ขาดผล" : "ชี้ตัวคนนี้"}
-                        </span>
-                      </button>
-                    </div>
-                  </>
-                )}
+                  </div>
+                </div>
               </div>
-            )}
 
-            {/* TRAY 3: VERDICT POST-GAME ACTIONS */}
-            {isVerdict && (
-              <div className="tray-row-desktop">
-                {isHost ? (
-                  <button
-                    type="button"
-                    disabled={busyAction}
-                    onClick={() => {
-                      playTactileSound("flip", soundEnabled);
-                      onAction("return_lobby");
-                    }}
-                    className="ballot-tile tile-brass-wide"
-                    style={{ flex: 1, width: "100%" }}
-                  >
-                    <span style={{ fontSize: "16px" }}>🪑</span>
-                    <span
-                      className="font-ui"
-                      style={{ fontSize: "13.5px", fontWeight: 700 }}
-                    >
-                      กลับโต๊ะ Lobby (เปลี่ยนสำรับ)
-                    </span>
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => router.push("/")}
-                    className="ballot-tile tile-brass-wide"
-                    style={{ flex: 1, width: "100%" }}
-                  >
-                    <span style={{ fontSize: "16px" }}>🏠</span>
-                    <span
-                      className="font-ui"
-                      style={{ fontSize: "13.5px", fontWeight: 700 }}
-                    >
-                      กลับหน้าหลัก
-                    </span>
-                  </button>
-                )}
+              <div className="flex flex-col items-center desk:items-start text-center desk:text-left gap-2 w-full max-w-md">
+                <div
+                  className={`px-3 py-1 rounded-lg border-[3px] border-double font-heading text-sm desk:text-base font-bold ${
+                    room.verdict.winners === "citizens"
+                      ? "text-emerald-300 border-emerald-400 bg-emerald-950/75"
+                      : room.verdict.winners === "insider"
+                      ? "text-red-300 border-red-400 bg-red-950/80"
+                      : "text-amber-200 border-brass bg-[#261A0C]/85"
+                  }`}
+                >
+                  {room.verdict.winners === "citizens"
+                    ? `🏆 CASE SOLVED • ${room.verdict.title}`
+                    : room.verdict.winners === "insider"
+                    ? `👁️ INSIDER ESCAPED • ${room.verdict.title}`
+                    : `⏳ TIME’S UP • ${room.verdict.title}`}
+                </div>
+                <p className="text-xs desk:text-sm text-ivory/85">
+                  {room.verdict.detail}
+                </p>
 
+                <div className="w-full p-3 text-xs bg-gradient-to-b from-[#F8F3EA] to-[#EAE1D1] text-ink border border-[#D5CAB6] border-b-4 border-b-[#C5B9A3] rounded-xl flex flex-col gap-2 text-left shadow-xl">
+                  <div className="grid grid-cols-2 gap-2">
+                    <div className="rounded-lg bg-white/75 px-2.5 py-1.5 border border-ink/10">
+                      <span className="block text-[10px] text-ink-soft">
+                        คำลับประจำรอบ
+                      </span>
+                      <strong className="font-heading text-sm text-crimson">
+                        {room.verdict.word}
+                      </strong>
+                    </div>
+                    <div className="rounded-lg bg-white/75 px-2.5 py-1.5 border border-ink/10">
+                      <span className="block text-[10px] text-ink-soft">
+                        เวลาที่ใช้ทาย
+                      </span>
+                      <strong className="font-mono text-sm">
+                        {room.status === "timeout"
+                          ? `${formatMMSS(phase1Total)} (หมดเวลา)`
+                          : formatMMSS(room.phase2DurationSec)}
+                      </strong>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap gap-1.5">
+                    {room.verdict.voteBreakdown &&
+                    room.verdict.voteBreakdown.length > 0 ? (
+                      room.verdict.voteBreakdown.map((v, i) => (
+                        <span
+                          key={i}
+                          className={`px-2 py-0.5 rounded-md border font-heading text-[11px] ${
+                            v.hit
+                              ? "bg-emeraldInk/15 border-emeraldInk/50 text-emeraldInk font-semibold"
+                              : "bg-ink/5 border-ink/15 text-ink-soft"
+                          }`}
+                        >
+                          {v.voterName} → <strong>{v.targetName}</strong>{" "}
+                          {v.hit ? "✓" : ""}
+                        </span>
+                      ))
+                    ) : (
+                      <span className="text-xs text-ink-soft italic">
+                        {room.status === "timeout"
+                          ? "ไม่มีการโหวตเนื่องจากหมดเวลาใน Phase I"
+                          : `คำลับประจำรอบคือ "${room.verdict.word}"`}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+        </section>
+
+        {/* ================================================================
+             LAYER 4: THUMB ZONE DOCK (ADAPTS TO ALL PHASES & ROLES)
+             ================================================================ */}
+        <section
+          aria-label="แผงควบคุมการเล่น"
+          className="w-full max-w-3xl mx-auto rounded-2xl bg-[#14070A]/95 border border-brass/35 shadow-[inset_0_4px_12px_rgba(0,0,0,0.7),0_12px_28px_rgba(0,0,0,0.65)] px-3 py-2.5 desk:px-5 desk:py-3 shrink-0"
+        >
+          {/* ROLE REVEAL TRAY */}
+          {isRoleReveal && (
+            <div className="flex flex-col desk:flex-row items-center justify-between gap-2.5 desk:gap-4">
+              <button
+                type="button"
+                data-hold-peek="role"
+                onPointerDown={(e) => {
+                  e.preventDefault();
+                  startHoldPeek("role", e);
+                }}
+                onPointerUp={() => endHoldPeek("role")}
+                onPointerCancel={() => endHoldPeek("role")}
+                onLostPointerCapture={() => endHoldPeek("role")}
+                className="w-full desk:flex-1 min-h-[50px] rounded-xl bg-gradient-to-b from-[#FAF6EE] to-[#EAE1D1] text-ink border border-ink/15 border-b-[5px] border-b-[#B88324] px-4 py-2 flex items-center justify-center gap-2.5 shadow-lg active:translate-y-0.5"
+              >
+                <span className="text-xl">👁️</span>
+                <span className="font-heading text-sm font-bold">
+                  กดค้างเพื่อแง้มดูบทบาท
+                </span>
+              </button>
+              <div className="hidden desk:block w-px h-14 bg-brass/30 shrink-0" />
+              <button
+                type="button"
+                data-coach-target="role-ready"
+                disabled={busyAction || isSelfRoleReady}
+                onClick={handleConfirmRoleReady}
+                className={`w-full desk:w-[82px] min-h-[52px] desk:h-[82px] rounded-xl desk:rounded-full border-2 desk:border-[3px] border-brass text-ivory font-heading flex desk:flex-col items-center justify-center gap-2 desk:gap-0.5 shrink-0 transition active:translate-y-0.5 ${
+                  isSelfRoleReady
+                    ? "bg-gradient-to-br from-[#2D9A74] to-[#104231] shadow-[0_4px_0_#0B2D21]"
+                    : "bg-gradient-to-br from-[#E63946] via-[#B81D2B] to-[#7C0F19] shadow-[0_4px_0_#5E0A12]"
+                } ${!hasPeekedRole && !isSelfRoleReady ? "opacity-45 grayscale" : ""}`}
+              >
+                <span className="text-base">{isSelfRoleReady ? "⏳" : "✓"}</span>
+                <span className="text-sm desk:text-[11px] font-bold">
+                  {isSelfRoleReady
+                    ? `รอเพื่อน (${roleReadyIds.length}/${room.players.length})`
+                    : "พร้อมเริ่มเกม"}
+                </span>
+              </button>
+            </div>
+          )}
+
+          {/* PHASE I — MASTER POV */}
+          {isPhase1 && isMaster && (
+            <div className="flex flex-col desk:flex-row items-center justify-between gap-2.5 desk:gap-4">
+              <div
+                data-coach-target="answer-tiles"
+                className="grid grid-cols-3 gap-2 desk:gap-2.5 w-full desk:flex-1 rounded-xl"
+              >
                 <button
                   type="button"
                   disabled={busyAction}
                   onClick={() => {
-                    playTactileSound("shuffle", soundEnabled);
-                    onAction("start_round");
+                    vibrate(15);
+                    onAction("stamp", { answer: "yes" });
                   }}
-                  className="btn-crimson-wide font-ui"
+                  className={`relative min-h-[54px] rounded-xl bg-gradient-to-b from-[#FAF6EE] to-[#EAE1D1] text-ink border border-ink/15 border-b-[5px] border-b-emeraldInk px-2 py-2 flex flex-col items-center justify-center shadow-lg transition ${
+                    depressedKey === "yes" ? "translate-y-1 border-b-2" : "active:translate-y-0.5"
+                  }`}
                 >
-                  <span>🔄</span>
-                  <span>เล่นรอบถัดไป (สลับ Master)</span>
+                  <span className="hidden desk:block absolute top-1.5 left-1.5 font-mono text-[9px] font-bold px-1 rounded bg-ink/10 text-ink/70">
+                    [1]
+                  </span>
+                  <span className="text-lg font-bold text-emeraldInk leading-none">
+                    ✓
+                  </span>
+                  <span className="font-heading text-xs desk:text-sm font-bold mt-0.5">
+                    ใช่ (YES)
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  disabled={busyAction}
+                  onClick={() => {
+                    vibrate(15);
+                    onAction("stamp", { answer: "no" });
+                  }}
+                  className={`relative min-h-[54px] rounded-xl bg-gradient-to-b from-[#FAF6EE] to-[#EAE1D1] text-ink border border-ink/15 border-b-[5px] border-b-red-700 px-2 py-2 flex flex-col items-center justify-center shadow-lg transition ${
+                    depressedKey === "no" ? "translate-y-1 border-b-2" : "active:translate-y-0.5"
+                  }`}
+                >
+                  <span className="hidden desk:block absolute top-1.5 left-1.5 font-mono text-[9px] font-bold px-1 rounded bg-ink/10 text-ink/70">
+                    [2]
+                  </span>
+                  <span className="text-lg font-bold text-red-700 leading-none">
+                    ✗
+                  </span>
+                  <span className="font-heading text-xs desk:text-sm font-bold mt-0.5">
+                    ไม่ใช่ (NO)
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  disabled={busyAction}
+                  onClick={() => {
+                    vibrate(15);
+                    onAction("stamp", { answer: "maybe" });
+                  }}
+                  className={`relative min-h-[54px] rounded-xl bg-gradient-to-b from-[#FAF6EE] to-[#EAE1D1] text-ink border border-ink/15 border-b-[5px] border-b-ink-soft px-2 py-2 flex flex-col items-center justify-center shadow-lg transition ${
+                    depressedKey === "maybe" ? "translate-y-1 border-b-2" : "active:translate-y-0.5"
+                  }`}
+                >
+                  <span className="hidden desk:block absolute top-1.5 left-1.5 font-mono text-[9px] font-bold px-1 rounded bg-ink/10 text-ink/70">
+                    [3]
+                  </span>
+                  <span className="text-lg font-bold text-ink-soft leading-none">
+                    ?
+                  </span>
+                  <span className="font-heading text-xs desk:text-sm font-bold mt-0.5">
+                    ไม่รู้
+                  </span>
                 </button>
               </div>
-            )}
-          </section>
-        </div>
-      </div>
-
-      {roleToast && (
-        <div className="reveal-table-toast font-ui" role="status">
-          {roleToast}
-        </div>
-      )}
-
-      {/* ====================================================================
-           MOBILE SLIDE-UP CASE NOTE DRAWER OVERLAY
-           ==================================================================== */}
-      {drawerOpen && (
-        <div
-          className="gp-drawer-backdrop"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setDrawerOpen(false);
-          }}
-        >
-          <div className="gp-drawer-card">
-            <div className="gp-drawer-head">
-              <div>
-                <span
-                  className="font-mono-sp"
-                  style={{
-                    fontSize: "10px",
-                    fontWeight: 700,
-                    color: "#C82333",
-                  }}
+              <div className="hidden desk:block w-px h-14 bg-brass/30 shrink-0" />
+              <div className="w-full desk:w-auto flex flex-col items-center shrink-0">
+                <button
+                  type="button"
+                  data-coach-target="word-found"
+                  disabled={busyAction}
+                  onClick={() => onSetPickingGuesser(true)}
+                  className={`w-full desk:w-[82px] min-h-[50px] desk:h-[82px] rounded-xl desk:rounded-full bg-gradient-to-br from-[#E63946] via-[#B81D2B] to-[#7C0F19] border-2 desk:border-[3px] border-brass shadow-[0_4px_0_#5E0A12] text-ivory font-heading flex desk:flex-col items-center justify-center gap-2 desk:gap-0.5 active:translate-y-0.5 ${
+                    depressedKey === "found" ? "translate-y-1" : ""
+                  }`}
                 >
-                  CASE #{caseStr}
+                  <span className="text-base">🎯</span>
+                  <span className="text-sm desk:text-[11px] font-bold">
+                    ทายถูกแล้ว!
+                  </span>
+                </button>
+                <span className="hidden desk:block font-mono text-[9.5px] text-brass/80 mt-1">
+                  [ENTER]
                 </span>
-                <h3
-                  className="font-ui"
-                  style={{ margin: 0, fontSize: "16px", fontWeight: 700 }}
-                >
-                  {isPhase2
-                    ? "บันทึกการสืบสวน Phase I"
-                    : "บันทึกการสืบสวนทั้งหมด"}
-                </h3>
+              </div>
+            </div>
+          )}
+
+          {/* PHASE I — NON-MASTER POV */}
+          {isPhase1 && !isMaster && (
+            <div
+              data-coach-target="non-master-actions"
+              className="flex flex-col desk:flex-row items-center justify-between gap-2.5"
+            >
+              <div className="flex items-center gap-2.5 text-xs desk:text-sm text-ivory/90">
+                <span className="text-lg">{role === "insider" ? "👁️" : "🔍"}</span>
+                <span className="font-heading">
+                  {role === "insider"
+                    ? "คุณคือ Insider — คอยชี้นำอย่างแนบเนียน (แตะชื่อเพื่อนด้านบนเพื่อปักหมุด)"
+                    : "แตะชื่อเพื่อนด้านบนเพื่อปักหมุดคนน่าสงสัย"}
+                </span>
               </div>
               <button
                 type="button"
-                onClick={() => setDrawerOpen(false)}
-                className="gp-close-btn"
+                disabled={busyAction}
+                onClick={() => {
+                  vibrate(15);
+                  onAction("ping_hand");
+                }}
+                className="w-full desk:w-auto min-h-[48px] px-4 py-2 rounded-xl bg-gradient-to-b from-[#E8B857] to-[#C6902B] text-[#1A1108] border border-brass-light shadow-[0_3px_0_#7C5615] font-heading text-xs desk:text-sm font-bold flex items-center justify-center gap-2 active:translate-y-0.5"
+              >
+                <span>✋</span>
+                <span>ขอจังหวะถาม</span>
+                <span className="hidden desk:inline font-mono text-[10px] opacity-75">
+                  [SPC]
+                </span>
+              </button>
+            </div>
+          )}
+
+          {/* PHASE II — MASTER / HOST POV */}
+          {isPhase2 && (isMaster || isHost) && (
+            <div className="flex flex-col desk:flex-row items-center justify-between gap-2.5 desk:gap-4">
+              <div className="grid grid-cols-2 gap-2.5 w-full desk:flex-1">
+                <button
+                  type="button"
+                  disabled={busyAction}
+                  onClick={() => {
+                    playTactileSound("flip", soundEnabled);
+                    vibrate(15);
+                    onAction("ping_hand");
+                  }}
+                  className={`relative min-h-[50px] rounded-xl border border-ink/15 border-b-[5px] px-3 py-2 flex flex-col items-center justify-center shadow-lg active:translate-y-0.5 ${
+                    isSelfRaisingHand
+                      ? "bg-gradient-to-b from-brass-light to-brass text-ink border-b-[#7D5410]"
+                      : "bg-gradient-to-b from-[#FAF6EE] to-[#EAE1D1] text-ink border-b-[#B88324]"
+                  }`}
+                >
+                  <span className="hidden desk:block absolute top-1.5 left-1.5 font-mono text-[9px] font-bold px-1 rounded bg-ink/10 text-ink/70">
+                    [H]
+                  </span>
+                  <span className="text-base leading-none">✋</span>
+                  <span className="font-heading text-xs desk:text-sm font-bold mt-0.5">
+                    ขอพูดแย้ง
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  disabled={busyAction}
+                  onClick={() => {
+                    playTactileSound("flip", soundEnabled);
+                    onAction("toggle_phase2_pause");
+                  }}
+                  className="relative min-h-[50px] rounded-xl bg-gradient-to-b from-[#FAF6EE] to-[#EAE1D1] text-ink border border-ink/15 border-b-[5px] border-b-ink-soft px-3 py-2 flex flex-col items-center justify-center shadow-lg active:translate-y-0.5"
+                >
+                  <span className="hidden desk:block absolute top-1.5 left-1.5 font-mono text-[9px] font-bold px-1 rounded bg-ink/10 text-ink/70">
+                    [SPACE]
+                  </span>
+                  <span className="text-base leading-none">
+                    {isPhase2Paused ? "▶" : "⏸"}
+                  </span>
+                  <span className="font-heading text-xs desk:text-sm font-bold mt-0.5">
+                    {isPhase2Paused ? "เดินเวลาต่อ" : "พักเวลา"}
+                  </span>
+                </button>
+              </div>
+              <div className="hidden desk:block w-px h-14 bg-brass/30 shrink-0" />
+              <div className="w-full desk:w-auto flex flex-col items-center shrink-0">
+                <button
+                  type="button"
+                  data-coach-target="start-vote"
+                  disabled={busyAction}
+                  onClick={() => {
+                    playTactileSound("chime", soundEnabled);
+                    onAction("start_vote");
+                  }}
+                  className="w-full desk:w-[82px] min-h-[50px] desk:h-[82px] rounded-xl desk:rounded-full bg-gradient-to-br from-[#E63946] via-[#B81D2B] to-[#7C0F19] border-2 desk:border-[3px] border-brass shadow-[0_4px_0_#5E0A12] text-ivory font-heading flex desk:flex-col items-center justify-center gap-2 desk:gap-0.5 active:translate-y-0.5"
+                >
+                  <span className="text-base">⚖️</span>
+                  <span className="text-sm desk:text-[11px] font-bold">
+                    เข้าสู่โหวต 1
+                  </span>
+                </button>
+                <span className="hidden desk:block font-mono text-[9.5px] text-brass/80 mt-1">
+                  [ENTER]
+                </span>
+              </div>
+            </div>
+          )}
+
+          {/* PHASE II — NON-MASTER / NON-HOST POV */}
+          {isPhase2 && !isMaster && !isHost && (
+            <div className="grid grid-cols-2 gap-2.5 w-full">
+              <button
+                type="button"
+                disabled={busyAction}
+                onClick={() => {
+                  playTactileSound("flip", soundEnabled);
+                  vibrate(15);
+                  onAction("ping_hand");
+                }}
+                className={`min-h-[50px] rounded-xl border border-ink/15 border-b-[5px] px-3 py-2 flex flex-col items-center justify-center shadow-lg active:translate-y-0.5 ${
+                  isSelfRaisingHand
+                    ? "bg-gradient-to-b from-brass-light to-brass text-ink border-b-[#7D5410]"
+                    : "bg-gradient-to-b from-[#FAF6EE] to-[#EAE1D1] text-ink border-b-[#B88324]"
+                }`}
+              >
+                <span className="text-base leading-none">✋</span>
+                <span className="font-heading text-xs desk:text-sm font-bold mt-0.5">
+                  ยกมือขอพูดแย้ง
+                </span>
+              </button>
+              <button
+                type="button"
+                data-coach-target="ready-vote"
+                disabled={busyAction}
+                onClick={() => {
+                  playTactileSound("pin", soundEnabled);
+                  vibrate(15);
+                  onAction("toggle_ready_vote");
+                }}
+                className={`min-h-[50px] rounded-xl border border-ink/15 border-b-[5px] px-3 py-2 flex flex-col items-center justify-center shadow-lg active:translate-y-0.5 ${
+                  isSelfReadyVote
+                    ? "bg-gradient-to-b from-[#2D8F6C] to-[#1F684E] text-ivory border-b-[#113D2D]"
+                    : "bg-gradient-to-b from-[#FAF6EE] to-[#EAE1D1] text-ink border-b-emeraldInk"
+                }`}
+              >
+                <span className="text-base leading-none">✓</span>
+                <span className="font-heading text-xs desk:text-sm font-bold mt-0.5">
+                  {isSelfReadyVote
+                    ? `พร้อมโหวตแล้ว (${readyToVoteIds.length}/${nonMasterCount})`
+                    : `พร้อมโหวต (${readyToVoteIds.length}/${nonMasterCount})`}
+                </span>
+              </button>
+            </div>
+          )}
+
+          {/* VOTE 1 TRAY */}
+          {isVoteA &&
+            (hasVotedA ? (
+              <div className="rounded-xl bg-black/45 border border-brass/25 px-3.5 py-2.5 flex items-center justify-between gap-3">
+                <div>
+                  <span className="block font-mono text-[10px] text-brass-light">
+                    VOTE 1 LOCKED
+                  </span>
+                  <strong className="font-heading text-sm">
+                    ✓ ลงคะแนนโหวต 1 แล้ว — รอเพื่อนที่เหลือ (
+                    {room.voteASubmittedIds.length}/{room.players.length})
+                  </strong>
+                </div>
+                <span className="text-xl">🗳️</span>
+              </div>
+            ) : (
+              <div className="flex flex-col desk:flex-row items-center justify-between gap-2.5 desk:gap-4">
+                <div
+                  data-coach-target="v1-ballots"
+                  className="grid grid-cols-2 gap-2.5 w-full desk:flex-1 rounded-xl"
+                >
+                  <button
+                    type="button"
+                    disabled={busyAction}
+                    onClick={() => {
+                      setV1Choice("suspect");
+                      playTactileSound("card", soundEnabled);
+                    }}
+                    className={`min-h-[54px] rounded-xl border border-b-[5px] border-b-red-700 px-3 py-2 flex flex-col items-center justify-center shadow-lg transition text-ink ${
+                      v1Choice === "suspect"
+                        ? "bg-gradient-to-b from-red-100 to-red-200 border-crimson ring-2 ring-crimson/80"
+                        : "bg-gradient-to-b from-[#FAF6EE] to-[#EAE1D1] border-ink/15"
+                    }`}
+                  >
+                    <span className="text-base">🎯</span>
+                    <span className="font-heading text-xs desk:text-sm font-bold text-crimson">
+                      สงสัย {guesser?.name ?? ""}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busyAction}
+                    onClick={() => {
+                      setV1Choice("clear");
+                      playTactileSound("card", soundEnabled);
+                    }}
+                    className={`min-h-[54px] rounded-xl border border-b-[5px] border-b-emeraldInk px-3 py-2 flex flex-col items-center justify-center shadow-lg transition text-ink ${
+                      v1Choice === "clear"
+                        ? "bg-gradient-to-b from-emerald-100 to-emerald-200 border-emeraldInk ring-2 ring-emeraldInk/80"
+                        : "bg-gradient-to-b from-[#FAF6EE] to-[#EAE1D1] border-ink/15"
+                    }`}
+                  >
+                    <span className="text-base">🛡️</span>
+                    <span className="font-heading text-xs desk:text-sm font-bold text-emeraldInk">
+                      ปล่อยผ่าน (บริสุทธิ์)
+                    </span>
+                  </button>
+                </div>
+                <div className="hidden desk:block w-px h-14 bg-brass/30 shrink-0" />
+                <button
+                  type="button"
+                  disabled={!v1Choice || busyAction}
+                  onClick={handleConfirmVoteA}
+                  className="w-full desk:w-[82px] min-h-[50px] desk:h-[82px] rounded-xl desk:rounded-full bg-gradient-to-br from-[#E63946] via-[#B81D2B] to-[#7C0F19] border-2 desk:border-[3px] border-brass shadow-[0_4px_0_#5E0A12] text-ivory font-heading flex desk:flex-col items-center justify-center gap-2 desk:gap-0.5 shrink-0 transition disabled:opacity-40 disabled:grayscale disabled:cursor-not-allowed active:translate-y-0.5"
+                >
+                  <span className="text-base">🗳️</span>
+                  <span className="text-sm desk:text-[11px] font-bold">
+                    ยืนยันโหวต
+                  </span>
+                </button>
+              </div>
+            ))}
+
+          {/* VOTE 2 TRAY */}
+          {isVoteB &&
+            (room.tieCandidates && currentPlayerId !== room.guesserId ? (
+              <div className="rounded-xl bg-black/45 border border-brass/25 px-3.5 py-2.5 flex items-center justify-between gap-3">
+                <div>
+                  <span className="block font-mono text-[10px] text-brass-light">
+                    TIE-BREAKER
+                  </span>
+                  <strong className="font-heading text-sm">
+                    ⚖️ คะแนนเสมอกัน! รอ {guesser?.name ?? "ผู้ทายถูก"}{" "}
+                    ชี้ขาดผล...
+                  </strong>
+                </div>
+                <span className="text-xl">⚖️</span>
+              </div>
+            ) : !room.tieCandidates && hasVotedB ? (
+              <div className="rounded-xl bg-black/45 border border-brass/25 px-3.5 py-2.5 flex items-center justify-between gap-3">
+                <div>
+                  <span className="block font-mono text-[10px] text-brass-light">
+                    VOTE 2 LOCKED
+                  </span>
+                  <strong className="font-heading text-sm">
+                    ✓ ยืนยันการชี้ตัวแล้ว — รอเพื่อนที่เหลือ (
+                    {room.voteBSubmittedIds.length}/{room.players.length})
+                  </strong>
+                </div>
+                <span className="text-xl">⚖️</span>
+              </div>
+            ) : (
+              <div className="flex flex-col desk:flex-row items-center justify-between gap-2.5 desk:gap-4">
+                <div className="w-full desk:flex-1 rounded-xl bg-black/45 border border-brass/25 px-3.5 py-2.5 flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <span className="block font-mono text-[10px] text-brass/85">
+                      {room.tieCandidates
+                        ? "ผู้ต้องสงสัยที่คุณชี้ขาด"
+                        : "ผู้ต้องสงสัยที่คุณเลือก"}
+                    </span>
+                    <strong className="font-heading text-sm truncate block">
+                      {selectedV2Candidate
+                        ? `ชี้ตัว “${selectedV2Candidate.name}”`
+                        : "แตะการ์ดด้านบนเพื่อเลือก"}
+                    </strong>
+                  </div>
+                  <span
+                    className={`text-xl ${
+                      selectedV2Candidate ? "opacity-100" : "opacity-40"
+                    }`}
+                  >
+                    🎯
+                  </span>
+                </div>
+                <div className="hidden desk:block w-px h-14 bg-brass/30 shrink-0" />
+                <button
+                  type="button"
+                  disabled={!v2TargetId || busyAction}
+                  onClick={handleConfirmVoteB}
+                  className="w-full desk:w-[82px] min-h-[50px] desk:h-[82px] rounded-xl desk:rounded-full bg-gradient-to-br from-[#E63946] via-[#B81D2B] to-[#7C0F19] border-2 desk:border-[3px] border-brass shadow-[0_4px_0_#5E0A12] text-ivory font-heading flex desk:flex-col items-center justify-center gap-2 desk:gap-0.5 shrink-0 transition disabled:opacity-40 disabled:grayscale disabled:cursor-not-allowed active:translate-y-0.5"
+                >
+                  <span className="text-base">⚖️</span>
+                  <span className="text-sm desk:text-[11px] font-bold">
+                    {room.tieCandidates ? "ชี้ขาดผล" : "ชี้ตัวคนนี้"}
+                  </span>
+                </button>
+              </div>
+            ))}
+
+          {/* VERDICT / TIMEOUT TRAY */}
+          {isVerdict && (
+            <div className="flex flex-col desk:flex-row items-center justify-between gap-2.5">
+              {isHost ? (
+                <button
+                  type="button"
+                  disabled={busyAction}
+                  onClick={() => {
+                    finishTrainingAutoDisable();
+                    playTactileSound("flip", soundEnabled);
+                    onAction("return_lobby");
+                  }}
+                  className="w-full desk:flex-1 min-h-[50px] rounded-xl bg-gradient-to-b from-[#FAF6EE] to-[#EAE1D1] text-ink border border-ink/15 border-b-[5px] border-b-[#B88324] px-4 py-2.5 flex items-center justify-center gap-2 font-heading text-sm font-bold shadow-lg active:translate-y-0.5"
+                >
+                  <span>🪑</span>
+                  <span>กลับโต๊ะ Lobby</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    finishTrainingAutoDisable();
+                    router.push("/");
+                  }}
+                  className="w-full desk:flex-1 min-h-[50px] rounded-xl bg-gradient-to-b from-[#FAF6EE] to-[#EAE1D1] text-ink border border-ink/15 border-b-[5px] border-b-[#B88324] px-4 py-2.5 flex items-center justify-center gap-2 font-heading text-sm font-bold shadow-lg active:translate-y-0.5"
+                >
+                  <span>🏠</span>
+                  <span>กลับหน้าหลัก</span>
+                </button>
+              )}
+
+              <button
+                type="button"
+                disabled={busyAction}
+                onClick={() => {
+                  finishTrainingAutoDisable();
+                  playTactileSound("shuffle", soundEnabled);
+                  onAction("start_round");
+                }}
+                className="w-full desk:flex-[1.4] min-h-[52px] rounded-xl bg-gradient-to-b from-[#E63946] to-[#B81D2B] border border-brass border-b-[5px] border-b-[#6E0E17] text-ivory px-5 py-2.5 flex items-center justify-center gap-2 font-heading text-sm font-bold shadow-xl active:translate-y-0.5 disabled:opacity-65"
+              >
+                <span>🔄</span>
+                <span>เล่นรอบถัดไป (สลับ Master)</span>
+              </button>
+            </div>
+          )}
+        </section>
+      </div>
+
+      {/* ================================================================
+           NON-BLOCKING SOFT SPOTLIGHT TRAINING
+           ================================================================ */}
+      <SoftSpotlight
+        step={spotlightStep}
+        onNext={() => {
+          playTactileSound("card", soundEnabled);
+          setCoachStep((s) => s + 1);
+          setCoachDismissedPhase(false);
+        }}
+        onDismiss={() => {
+          playTactileSound("card", soundEnabled);
+          if (isVerdict) {
+            finishTrainingAutoDisable();
+          } else {
+            setCoachDismissedPhase(true);
+          }
+        }}
+        onOptOut={() => {
+          playTactileSound("card", soundEnabled);
+          setCoachCompletedRound(false);
+          setCoachDismissedPhase(true);
+          onDisableTraining();
+          showToast("ปิดโหมดฝึกสอนแล้ว (เปิดใหม่ได้ที่หน้า Lobby/เมนู)");
+        }}
+      />
+
+      {/* ================================================================
+           MOBILE EVIDENCE BOTTOM SHEET
+           ================================================================ */}
+      {evidenceSheetOpen && (
+        <div
+          onClick={(e) => {
+            if (e.target === e.currentTarget) {
+              setEvidenceSheetOpen(false);
+              if (trainingEnabled && !coachDismissedPhase && isPhase2 && coachStep <= 1) {
+                setCoachStep(2);
+              }
+            }
+          }}
+          className="fixed inset-0 z-[65] bg-black/70 flex items-end justify-center"
+        >
+          <div className="w-full max-w-lg rounded-t-3xl bg-gradient-to-b from-[#FAF6EE] to-[#EDE5D6] text-ink border-t-4 border-brass shadow-2xl px-4 pt-3 pb-safe max-h-[72dvh] flex flex-col">
+            <div className="w-10 h-1.5 rounded-full bg-ink/20 mx-auto mb-3 shrink-0" />
+            <div className="flex items-center justify-between border-b-2 border-crimson/70 pb-2 mb-2 shrink-0">
+              <div>
+                <h3 className="font-heading text-base font-bold">
+                  📝 บันทึกการสืบสวน (#{caseStr})
+                </h3>
+                <p className="text-[11px] text-ink-soft">
+                  {isPhase2
+                    ? "แตะแถวคำถามเพื่อวงจุดน่าสงสัย"
+                    : "ประวัติคำตอบจาก Master"}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setEvidenceSheetOpen(false);
+                  if (
+                    trainingEnabled &&
+                    !coachDismissedPhase &&
+                    isPhase2 &&
+                    coachStep <= 1
+                  ) {
+                    setCoachStep(2);
+                  }
+                }}
                 aria-label="ปิดหน้าต่าง"
+                className="min-w-[44px] min-h-[44px] rounded-full bg-ink/10 font-bold text-sm"
               >
                 ✕
               </button>
             </div>
-            {isPhase2 && (
-              <p
-                style={{
-                  margin: "0 0 8px",
-                  fontSize: "11px",
-                  color: "#C82333",
-                  fontWeight: 600,
-                }}
+            <div className="flex-1 overflow-y-auto">{renderNotepadRows()}</div>
+          </div>
+        </div>
+      )}
+
+      {/* ================================================================
+           MOBILE GAMEPLAY MENU MODAL
+           ================================================================ */}
+      {menuOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="เมนูเกม"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setMenuOpen(false);
+          }}
+          className="fixed inset-0 z-[70] bg-black/75 flex items-center justify-center p-4"
+        >
+          <div className="w-full max-w-xs rounded-2xl bg-ivory text-ink p-5 border-2 border-brass shadow-2xl flex flex-col gap-2.5">
+            <div className="flex items-center justify-between border-b border-ink/15 pb-2">
+              <h3 className="font-heading text-lg font-bold">☰ เมนูเกม</h3>
+              <button
+                type="button"
+                onClick={() => setMenuOpen(false)}
+                className="min-w-[44px] min-h-[44px] rounded-full bg-ink/10 font-bold"
               >
-                แตะบรรทัดคำถามเพื่อวงจุดน่าสงสัยด้วยหมึกแดง
-              </p>
-            )}
-            <div className="notepad-list" style={{ maxHeight: "none", flex: 1 }}>
-              {renderNotepadRows()}
+                ✕
+              </button>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                playTactileSound("flip", !soundEnabled);
+                onToggleSound();
+              }}
+              className="w-full min-h-[48px] px-4 rounded-xl bg-white border border-ink/15 font-heading text-sm font-bold flex items-center justify-between"
+            >
+              <span>เสียงเอฟเฟกต์</span>
+              <span>{soundEnabled ? "🔊 ON" : "🔇 OFF"}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                playTactileSound("card", soundEnabled);
+                onToggleTraining();
+              }}
+              className="w-full min-h-[48px] px-4 rounded-xl bg-white border border-ink/15 font-heading text-sm font-bold flex items-center justify-between"
+            >
+              <span>โหมดฝึกสอน</span>
+              <span>{trainingEnabled ? "🎓 ON" : "OFF"}</span>
+            </button>
+            <button
+              type="button"
+              disabled={
+                busyAction ||
+                Boolean(activeKickVote) ||
+                kickableTargets.length === 0
+              }
+              onClick={() => {
+                setMenuOpen(false);
+                setPickingKickTarget(true);
+                playTactileSound("flip", soundEnabled);
+              }}
+              className="w-full min-h-[48px] px-4 rounded-xl bg-white border border-ink/15 font-heading text-sm font-bold flex items-center justify-between disabled:opacity-45"
+            >
+              <span>👢 เสนอโหวตเตะ</span>
+              <span>→</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setMenuOpen(false);
+                setRulesOpen(true);
+                playTactileSound("card", soundEnabled);
+              }}
+              className="w-full min-h-[48px] px-4 rounded-xl bg-white border border-ink/15 font-heading text-sm font-bold flex items-center justify-between"
+            >
+              <span>📖 กติกาการเล่น</span>
+              <span>→</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleRequestExit}
+              className="mt-1 w-full min-h-[48px] px-4 rounded-xl bg-crimson/10 border border-crimson/40 text-crimson font-heading text-sm font-bold"
+            >
+              ← {isHost && isVerdict ? "กลับโต๊ะ Lobby" : "ออกจากห้อง"}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* ================================================================
+           CONFIRM EXIT ACTIVE GAME MODAL
+           ================================================================ */}
+      {confirmExitOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="ยืนยันการออกจากรอบ"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setConfirmExitOpen(false);
+          }}
+          className="fixed inset-0 z-[80] bg-black/80 flex items-center justify-center p-4"
+        >
+          <div className="w-full max-w-sm rounded-2xl bg-ivory text-ink p-5 border-2 border-crimson shadow-2xl">
+            <h3 className="font-heading text-lg font-bold text-crimson">
+              ออกจากห้องที่กำลังเล่น?
+            </h3>
+            <p className="text-sm text-ink-soft mt-1.5 font-body">
+              หากออกกลางคันอาจกระทบกับเพื่อนในโต๊ะที่กำลังเล่นรอบนี้
+              คุณต้องการออกจากห้องกลับหน้าหลักหรือไม่?
+            </p>
+            <div className="mt-4 flex gap-2.5">
+              <button
+                type="button"
+                onClick={() => setConfirmExitOpen(false)}
+                className="flex-1 min-h-[48px] rounded-xl bg-ink/10 text-ink font-heading text-sm font-bold"
+              >
+                เล่นต่อ
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setConfirmExitOpen(false);
+                  onAction("leave_room");
+                  router.push("/");
+                }}
+                className="flex-1 min-h-[48px] rounded-xl bg-crimson text-ivory font-heading text-sm font-bold shadow"
+              >
+                ยืนยันออก
+              </button>
             </div>
           </div>
         </div>
       )}
 
-      {/* ====================================================================
+      {/* ================================================================
            MASTER GUESSER PICKER MODAL ("ทายถูกแล้ว!")
-           ==================================================================== */}
+           ================================================================ */}
       {isPhase1 && isMaster && pickingGuesser && (
         <div
-          className="gp-modal-backdrop"
           role="dialog"
           aria-modal="true"
           aria-label="เลือกผู้ที่พูดคำลับถูก"
           onClick={(e) => {
             if (e.target === e.currentTarget) onSetPickingGuesser(false);
           }}
+          className="fixed inset-0 z-[70] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
         >
-          <div className="gp-guesser-card">
-            <div
-              className="gp-drawer-head"
-              style={{ borderBottomColor: "rgba(28,25,23,0.12)" }}
-            >
+          <div className="w-full max-w-md rounded-2xl bg-ivory text-ink p-5 border-2 border-brass shadow-2xl max-h-[86dvh] overflow-y-auto">
+            <div className="flex justify-between items-center border-b border-ink/15 pb-2">
               <div>
-                <span
-                  className="font-mono-sp"
-                  style={{
-                    fontSize: "10px",
-                    fontWeight: 700,
-                    color: "#227A5B",
-                  }}
-                >
+                <span className="font-mono text-[10px] font-bold text-emeraldInk">
                   PHASE I COMPLETE
                 </span>
-                <h3
-                  className="font-ui"
-                  style={{ margin: 0, fontSize: "18px", fontWeight: 700 }}
-                >
-                  ใครเป็นผู้พูดคำลับถูกใน Discord?
+                <h3 className="font-heading text-lg font-bold">
+                  ใครเป็นผู้พูดคำลับถูก?
                 </h3>
               </div>
               <button
                 type="button"
                 onClick={() => onSetPickingGuesser(false)}
-                className="gp-close-btn"
                 aria-label="ยกเลิก"
+                className="min-w-[44px] min-h-[44px] rounded-full bg-ink/10 font-bold text-sm"
               >
                 ✕
               </button>
             </div>
-
-            <p
-              className="font-body"
-              style={{
-                margin: "6px 0 0",
-                fontSize: "13px",
-                color: "#5C544E",
-              }}
-            >
+            <p className="text-xs sm:text-sm text-ink-soft mt-2 font-body">
               เลือกชื่อผู้เล่นที่ทายคำลับถูกเพื่อพลิกนาฬิกาเข้าสู่ Phase II
-              (จับผิด Insider)
             </p>
-
-            <div className="gp-guesser-grid">
+            <div className="grid grid-cols-2 gap-2.5 mt-4">
               {room.players
                 .filter((p) => p.id !== room.masterId)
                 .map((p) => (
@@ -2746,10 +2673,10 @@ export function GameplayTabletop({
                       onSetPickingGuesser(false);
                       onAction("word_found", { guesserId: p.id });
                     }}
-                    className="gp-guesser-btn font-ui"
+                    className="min-h-[48px] px-3 py-2.5 rounded-xl bg-white hover:bg-emerald-50 text-ink border border-ink/15 border-b-[3px] border-b-emeraldInk font-heading text-sm font-bold flex items-center justify-center gap-1.5"
                   >
                     <span>{p.isBot ? "🤖" : "✓"}</span>
-                    <span>{p.name}</span>
+                    <span className="truncate">{p.name}</span>
                   </button>
                 ))}
             </div>
@@ -2757,66 +2684,43 @@ export function GameplayTabletop({
         </div>
       )}
 
-      {/* ====================================================================
+      {/* ================================================================
            VOTE-KICK TARGET PICKER MODAL
-           ==================================================================== */}
+           ================================================================ */}
       {pickingKickTarget && (
         <div
-          className="gp-modal-backdrop"
           role="dialog"
           aria-modal="true"
           aria-label="เลือกผู้เล่นที่จะเสนอโหวตเตะ"
           onClick={(e) => {
             if (e.target === e.currentTarget) setPickingKickTarget(false);
           }}
+          className="fixed inset-0 z-[70] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
         >
-          <div className="gp-guesser-card">
-            <div
-              className="gp-drawer-head"
-              style={{ borderBottomColor: "rgba(28,25,23,0.12)" }}
-            >
+          <div className="w-full max-w-md rounded-2xl bg-ivory text-ink p-5 border-2 border-brass shadow-2xl max-h-[86dvh] overflow-y-auto">
+            <div className="flex justify-between items-center border-b border-ink/15 pb-2">
               <div>
-                <span
-                  className="font-mono-sp"
-                  style={{
-                    fontSize: "10px",
-                    fontWeight: 700,
-                    color: "#C82333",
-                  }}
-                >
+                <span className="font-mono text-[10px] font-bold text-crimson">
                   VOTE KICK • MAJORITY RULE
                 </span>
-                <h3
-                  className="font-ui"
-                  style={{ margin: 0, fontSize: "18px", fontWeight: 700 }}
-                >
+                <h3 className="font-heading text-lg font-bold">
                   เลือกผู้เล่นที่จะเสนอโหวตเตะ
                 </h3>
               </div>
               <button
                 type="button"
                 onClick={() => setPickingKickTarget(false)}
-                className="gp-close-btn"
                 aria-label="ยกเลิก"
+                className="min-w-[44px] min-h-[44px] rounded-full bg-ink/10 font-bold text-sm"
               >
                 ✕
               </button>
             </div>
-
-            <p
-              className="font-body"
-              style={{
-                margin: "6px 0 0",
-                fontSize: "12.5px",
-                color: "#5C544E",
-              }}
-            >
+            <p className="text-xs text-ink-soft mt-2 font-body">
               นับผลจากเสียงโหวตเกิน 50% ของคนในโต๊ะ (ไม่สามารถเตะ Host ได้)
-              หากเตะผู้ถือบทบาทสำคัญ (Master / Insider / ผู้ทายถูก)
-              ระบบจะเริ่มรอบใหม่ให้อัตโนมัติ
+              หากเตะผู้ถือบทบาทสำคัญ ระบบจะเริ่มรอบใหม่ให้อัตโนมัติ
             </p>
-
-            <div className="gp-guesser-grid">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 mt-4">
               {kickableTargets.map((p) => {
                 const isBot = Boolean(p.isBot);
                 const isTargetMaster = p.id === room.masterId;
@@ -2846,15 +2750,13 @@ export function GameplayTabletop({
                       playTactileSound("stamp", soundEnabled);
                       onAction("start_kick_vote", { targetId: p.id });
                     }}
-                    className="gp-guesser-btn font-ui"
+                    className="min-h-[48px] px-3 py-2.5 rounded-xl bg-white hover:bg-red-50 text-ink border border-ink/15 border-b-[3px] border-b-crimson font-heading text-sm font-bold flex items-center justify-between gap-2 disabled:opacity-45"
                   >
-                    <span>{isBot ? "🤖" : "👢"}</span>
-                    <span>{p.name}</span>
-                    <span
-                      className={`gp-kick-target-meta font-mono-sp ${
-                        isBot ? "is-bot" : isTargetMaster ? "is-role" : "is-online"
-                      }`}
-                    >
+                    <span className="flex items-center gap-1.5 truncate">
+                      <span>{isBot ? "🤖" : "👢"}</span>
+                      <span className="truncate">{p.name}</span>
+                    </span>
+                    <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-ink/10 text-ink-soft shrink-0">
                       {isBot ? "BOT" : isTargetMaster ? "MASTER" : "ผู้เล่น"}
                     </span>
                   </button>
@@ -2864,6 +2766,18 @@ export function GameplayTabletop({
           </div>
         </div>
       )}
-    </main>
+
+      <RulesModal open={rulesOpen} onClose={() => setRulesOpen(false)} />
+      <LandscapeGuard />
+
+      {toastText && (
+        <div
+          role="status"
+          className="fixed bottom-24 left-1/2 -translate-x-1/2 z-[90] px-4 py-2 rounded-full bg-ivory text-ink border-2 border-brass font-heading text-xs font-bold shadow-2xl pointer-events-none whitespace-nowrap"
+        >
+          {toastText}
+        </div>
+      )}
+    </div>
   );
 }
