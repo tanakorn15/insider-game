@@ -737,8 +737,9 @@ describe("GameplayTabletop UX/UI — Real-Life Circle Flow Across All Phases", (
         />
       );
 
-      // QR modal in active gameplay
-      await user.click(screen.getByRole("button", { name: "QR เชิญเพื่อน" }));
+      // QR modal via unified menu
+      await user.click(screen.getByRole("button", { name: /☰ เมนู/i }));
+      await user.click(screen.getByRole("button", { name: /QR เชิญเพื่อนเข้าวง/i }));
       expect(
         screen.getByRole("dialog", { name: "แชร์ลิงก์และ QR Code ห้องเกม" })
       ).toBeInTheDocument();
@@ -747,16 +748,18 @@ describe("GameplayTabletop UX/UI — Real-Life Circle Flow Across All Phases", (
         screen.queryByRole("dialog", { name: "แชร์ลิงก์และ QR Code ห้องเกม" })
       ).toBeNull();
 
-      // Vote-kick picker
-      await user.click(screen.getByRole("button", { name: /👢 โหวตเตะ/i }));
+      // Vote-kick picker via unified menu
+      await user.click(screen.getByRole("button", { name: /☰ เมนู/i }));
+      await user.click(screen.getByRole("button", { name: /เสนอโหวตเตะ/i }));
       const kickDialog = screen.getByRole("dialog", {
         name: "เลือกผู้เล่นที่จะเสนอโหวตเตะ",
       });
       await user.click(within(kickDialog).getByRole("button", { name: /ต้น/i }));
       expect(onAction).toHaveBeenCalledWith("start_kick_vote", { targetId: "p2" });
 
-      // Exit confirmation invokes onLeaveGame cleanly
-      await user.click(screen.getByRole("button", { name: /← ออก/i }));
+      // Exit confirmation via unified menu invokes onLeaveGame cleanly
+      await user.click(screen.getByRole("button", { name: /☰ เมนู/i }));
+      await user.click(screen.getByRole("button", { name: /← ออกจากห้อง/i }));
       expect(
         screen.getByRole("dialog", { name: "ยืนยันการออกจากรอบ" })
       ).toBeInTheDocument();
@@ -819,7 +822,8 @@ describe("GameplayTabletop UX/UI — Real-Life Circle Flow Across All Phases", (
       expect(vibrate).toHaveBeenCalledWith([80, 50, 80, 50, 180], true);
       expect(speakThaiAnnouncement).toHaveBeenCalledWith(
         "ทายถูกแล้ว! คำลับคือ หมูกระทะ",
-        true
+        true,
+        220
       );
 
       // Tap overlay dismisses immediately
@@ -876,8 +880,9 @@ describe("GameplayTabletop UX/UI — Real-Life Circle Flow Across All Phases", (
       );
       expect(playTactileSound).toHaveBeenCalledWith("buzzer", true);
       expect(speakThaiAnnouncement).toHaveBeenCalledWith(
-        "ก้อง ไม่ใช่ Insider! ฝ่าย Insider ชนะ!",
-        true
+        "ก้อง ไม่ใช่อินไซเดอร์! ฝ่ายอินไซเดอร์ชนะ!",
+        true,
+        240
       );
 
       // 3. Real Insider reveal (verdictChecked -> verdict)
@@ -917,8 +922,9 @@ describe("GameplayTabletop UX/UI — Real-Life Circle Flow Across All Phases", (
       expect(screen.getByTestId("celebration-splash")).toHaveTextContent("แพรว");
       expect(playTactileSound).toHaveBeenCalledWith("dramatic", true);
       expect(speakThaiAnnouncement).toHaveBeenCalledWith(
-        "Insider ตัวจริงคือ แพรว!",
-        true
+        "อินไซเดอร์ตัวจริงคือ แพรว!",
+        true,
+        240
       );
     });
   });

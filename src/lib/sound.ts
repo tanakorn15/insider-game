@@ -21,6 +21,50 @@ export type SoundType =
 
 let audioCtx: AudioContext | null = null;
 let wakeLockSentinel: WakeLockSentinel | null = null;
+let cachedThaiVoice: SpeechSynthesisVoice | null = null;
+let voicesListenerBound = false;
+let activeUtteranceRef: SpeechSynthesisUtterance | null = null;
+let pendingSpeakTimer: ReturnType<typeof setTimeout> | null = null;
+
+function pickThaiVoice(voices: SpeechSynthesisVoice[]): SpeechSynthesisVoice | null {
+  if (!voices || voices.length === 0) return null;
+  const thaiVoices = voices.filter(
+    (v) =>
+      v.lang.toLowerCase().startsWith("th") ||
+      /thai|ไทย|premwadee|niwat|pattara|kanya|narisa/i.test(v.name)
+  );
+  if (thaiVoices.length === 0) return null;
+  return (
+    thaiVoices.find((v) => /natural|online|google|premwadee|kanya/i.test(v.name)) ??
+    thaiVoices.find((v) => v.lang.toLowerCase() === "th-th") ??
+    thaiVoices[0]
+  );
+}
+
+export function warmUpThaiVoices(): SpeechSynthesisVoice | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const synth = window.speechSynthesis;
+    if (!synth) return null;
+    const refresh = () => {
+      try {
+        const list = synth.getVoices ? synth.getVoices() : [];
+        const picked = pickThaiVoice(list);
+        if (picked) cachedThaiVoice = picked;
+      } catch {
+        // Ignore voice lookup errors
+      }
+    };
+    refresh();
+    if (!voicesListenerBound && typeof synth.addEventListener === "function") {
+      voicesListenerBound = true;
+      synth.addEventListener("voiceschanged", refresh);
+    }
+    return cachedThaiVoice;
+  } catch {
+    return null;
+  }
+}
 
 export function unlockAudio(): void {
   if (typeof window === "undefined") return;
@@ -30,12 +74,14 @@ export function unlockAudio(): void {
         window.AudioContext ||
         (window as unknown as { webkitAudioContext: typeof AudioContext })
           .webkitAudioContext;
-      if (!Ctx) return;
-      audioCtx = new Ctx();
+      if (Ctx) {
+        audioCtx = new Ctx();
+      }
     }
-    if (audioCtx.state === "suspended") {
+    if (audioCtx && audioCtx.state === "suspended") {
       void audioCtx.resume().catch(() => {});
     }
+    warmUpThaiVoices();
   } catch {
     // Ignore audio context unlock errors
   }
@@ -355,26 +401,61 @@ export function playTactileSound(type: SoundType, enabled: boolean): void {
 }
 
 /**
- * Speaks a short Thai announcement via Web Speech API (if supported & enabled).
- * Safe no-op in SSR, headless browsers, or devices without speechSynthesis.
+ * Speaks a pure-Thai narration cue via Web Speech API (if supported & enabled).
+ * Warms up & selects a Thai voice (`th-TH`), avoids Chrome's synchronous
+ * cancel()+speak() drop bug, and keeps a ref so utterances aren't GC'd mid-speech.
  */
-export function speakThaiAnnouncement(text: string, enabled: boolean): void {
+export function speakThaiAnnouncement(
+  text: string,
+  enabled: boolean,
+  delayMs = 0
+): void {
   if (!enabled || typeof window === "undefined" || !text.trim()) return;
   try {
     const synth = window.speechSynthesis;
     if (!synth || typeof SpeechSynthesisUtterance === "undefined") return;
-    synth.cancel();
-    const utter = new SpeechSynthesisUtterance(text);
-    utter.lang = "th-TH";
-    utter.rate = 1.05;
-    utter.pitch = 1.02;
-    utter.volume = 1;
-    const voices = synth.getVoices ? synth.getVoices() : [];
-    const thaiVoice = voices.find((v) =>
-      v.lang.toLowerCase().startsWith("th")
-    );
-    if (thaiVoice) utter.voice = thaiVoice;
-    synth.speak(utter);
+
+    const thaiVoice = warmUpThaiVoices();
+    if (pendingSpeakTimer) {
+      clearTimeout(pendingSpeakTimer);
+      pendingSpeakTimer = null;
+    }
+
+    const wasBusy = Boolean(synth.speaking || synth.pending);
+    if (wasBusy) {
+      synth.cancel();
+    }
+
+    const waitMs = Math.max(delayMs, wasBusy ? 45 : 0);
+    const runSpeak = () => {
+      try {
+        const utter = new SpeechSynthesisUtterance(text);
+        utter.lang = thaiVoice?.lang || "th-TH";
+        utter.rate = 1.02;
+        utter.pitch = 1.0;
+        utter.volume = 1;
+        if (thaiVoice) utter.voice = thaiVoice;
+        activeUtteranceRef = utter;
+        utter.onend = () => {
+          if (activeUtteranceRef === utter) activeUtteranceRef = null;
+        };
+        utter.onerror = () => {
+          if (activeUtteranceRef === utter) activeUtteranceRef = null;
+        };
+        synth.speak(utter);
+      } catch {
+        // Ignore browser speech synthesis errors
+      }
+    };
+
+    if (waitMs > 0) {
+      pendingSpeakTimer = setTimeout(() => {
+        pendingSpeakTimer = null;
+        runSpeak();
+      }, waitMs);
+    } else {
+      runSpeak();
+    }
   } catch {
     // Ignore browser speech synthesis errors
   }

@@ -344,7 +344,8 @@ export function GameplayTabletop({
       pendingWordSpeechRef.current = false;
       speakThaiAnnouncement(
         `ทายถูกแล้ว! คำลับคือ ${secret.word}`,
-        tableVoiceActive
+        tableVoiceActive,
+        220
       );
     }
   }, [room.status, secret?.word, tableVoiceActive]);
@@ -358,6 +359,7 @@ export function GameplayTabletop({
     if (prevStatusRef.current === "roleReveal" && room.status === "phase1") {
       playTactileSound("chime", tableAudioActive);
       vibrate(20, hapticsEnabled);
+      speakThaiAnnouncement("เริ่มสืบหาคำลับครับ", tableVoiceActive, 180);
     }
     if (prevStatusRef.current === "phase1" && room.status === "phase2") {
       playTactileSound("fanfare", tableAudioActive);
@@ -367,7 +369,8 @@ export function GameplayTabletop({
         pendingWordSpeechRef.current = false;
         speakThaiAnnouncement(
           `ทายถูกแล้ว! คำลับคือ ${secret.word}`,
-          tableVoiceActive
+          tableVoiceActive,
+          220
         );
       } else {
         pendingWordSpeechRef.current = true;
@@ -376,6 +379,11 @@ export function GameplayTabletop({
     if (prevStatusRef.current === "phase2" && room.status === "vote") {
       playTactileSound("chime", tableAudioActive);
       vibrate([30, 40, 30], hapticsEnabled);
+      speakThaiAnnouncement(
+        "เข้าสู่ช่วงโหวต ชี้ตัวอินไซเดอร์ครับ",
+        tableVoiceActive,
+        180
+      );
     }
     if (
       prevStatusRef.current === "verdictSealed" &&
@@ -387,9 +395,10 @@ export function GameplayTabletop({
       triggerCelebration(isTieMiss ? "verdict_tie" : "verdict_missed", 2500);
       speakThaiAnnouncement(
         isTieMiss
-          ? "คะแนนเสมอกัน! ทายผิด ฝ่าย Insider ชนะ!"
-          : `${room.sealedVerdict?.accusedName ?? "คนนี้"} ไม่ใช่ Insider! ฝ่าย Insider ชนะ!`,
-        tableVoiceActive
+          ? "คะแนนเสมอกัน! ทายผิด ฝ่ายอินไซเดอร์ชนะ!"
+          : `${room.sealedVerdict?.accusedName ?? "คนนี้"} ไม่ใช่อินไซเดอร์! ฝ่ายอินไซเดอร์ชนะ!`,
+        tableVoiceActive,
+        240
       );
     }
     if (
@@ -399,6 +408,23 @@ export function GameplayTabletop({
       if (room.status === "timeout") {
         playTactileSound("buzzer", tableAudioActive);
         vibrate([220, 90, 220], hapticsEnabled);
+        const timeoutEntry = room.verdict
+          ? Object.entries(room.verdict.rolesByPlayerId).find(
+              ([, r]) => r === "insider"
+            )
+          : null;
+        const timeoutInsName =
+          (timeoutEntry?.[0]
+            ? room.players.find((p) => p.id === timeoutEntry[0])?.name
+            : null) ?? "";
+        const timeoutWord = room.verdict?.word ?? "";
+        speakThaiAnnouncement(
+          timeoutInsName
+            ? `หมดเวลาแล้ว! คำลับคือ ${timeoutWord} อินไซเดอร์ตัวจริงคือ ${timeoutInsName}`
+            : `หมดเวลาแล้ว! คำลับคือ ${timeoutWord}`,
+          tableVoiceActive,
+          240
+        );
       } else if (room.verdict) {
         const entry = Object.entries(room.verdict.rolesByPlayerId).find(
           ([, r]) => r === "insider"
@@ -414,17 +440,21 @@ export function GameplayTabletop({
           triggerCelebration("citizens_win", 2600);
           speakThaiAnnouncement(
             insName
-              ? `ถูกต้อง! ${insName} คือ Insider ตัวจริง ชาวบ้านชนะ!`
-              : "ถูกต้อง! ชาวบ้านชนะ!",
-            tableVoiceActive
+              ? `ถูกต้อง! ${insName} คืออินไซเดอร์ตัวจริง ชาวบ้านและมาสเตอร์ชนะ!`
+              : "ถูกต้อง! ชาวบ้านและมาสเตอร์ชนะ!",
+            tableVoiceActive,
+            240
           );
         } else {
           playTactileSound("dramatic", tableAudioActive);
           vibrate([100, 60, 260], hapticsEnabled);
           triggerCelebration("insider_wins", 2600);
           speakThaiAnnouncement(
-            insName ? `Insider ตัวจริงคือ ${insName}!` : "เปิดเฉลย Insider ตัวจริง!",
-            tableVoiceActive
+            insName
+              ? `อินไซเดอร์ตัวจริงคือ ${insName}!`
+              : "เปิดเฉลยอินไซเดอร์ตัวจริง!",
+            tableVoiceActive,
+            240
           );
         }
       }
@@ -1243,127 +1273,17 @@ export function GameplayTabletop({
               </div>
             </div>
 
-            {/* Mobile Menu Trigger (< 900px) */}
+            {/* Unified Menu Trigger (Mobile, Tablet & Desktop) */}
             <button
               type="button"
               onClick={() => {
                 playTactileSound("card", soundEnabled);
                 setMenuOpen(true);
               }}
-              className="desk:hidden min-w-[44px] min-h-[44px] px-3 rounded-xl bg-black/45 border border-brass/35 text-xs font-heading font-bold text-ivory flex items-center justify-center gap-1.5 shrink-0"
+              className="min-w-[44px] min-h-[44px] px-3.5 rounded-xl bg-black/45 border border-brass/35 hover:border-brass text-xs font-heading font-bold text-ivory flex items-center justify-center gap-1.5 shrink-0 transition"
             >
               ☰ เมนู
             </button>
-
-            {/* Desktop Inline Tools (>= 900px) */}
-            <div className="hidden desk:flex items-center gap-1.5 shrink-0">
-              <button
-                type="button"
-                disabled={busyAction}
-                onClick={handleRequestExit}
-                className="px-2.5 py-1.5 rounded-full bg-black/45 border border-brass/35 text-xs font-heading font-semibold text-ivory hover:border-brass disabled:opacity-50"
-              >
-                ← {isHost && isVerdict ? "Lobby" : "ออก"}
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  playTactileSound("card", soundEnabled);
-                  setShareModalOpen(true);
-                }}
-                className="px-2.5 py-1.5 rounded-full bg-black/45 border border-brass/35 text-xs font-mono font-bold text-brass-light hover:border-brass"
-                title="แชร์ลิงก์และ QR เชิญเพื่อนเพิ่ม"
-              >
-                QR เชิญเพื่อน
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  playTactileSound("card", soundEnabled);
-                  onToggleTraining();
-                }}
-                className={`px-2.5 py-1.5 rounded-full bg-black/45 border text-xs font-heading font-semibold ${
-                  trainingEnabled
-                    ? "border-brass text-brass-light"
-                    : "border-brass/30 text-ivory/55"
-                }`}
-              >
-                🎓 ฝึกสอน: {trainingEnabled ? "ON" : "OFF"}
-              </button>
-
-              <button
-                type="button"
-                disabled={
-                  busyAction ||
-                  Boolean(activeKickVote) ||
-                  kickableTargets.length === 0
-                }
-                onClick={() => {
-                  setPickingKickTarget(true);
-                  playTactileSound("flip", soundEnabled);
-                }}
-                className="px-2.5 py-1.5 rounded-full bg-crimson/15 border border-crimson/50 text-xs font-heading font-semibold text-red-200 hover:bg-crimson/25 disabled:opacity-45"
-                title={
-                  kickableTargets.length === 0
-                    ? "ไม่มีผู้เล่นที่สามารถโหวตเตะได้"
-                    : "เสนอโหวตเตะผู้เล่น"
-                }
-              >
-                {activeKickVote ? "⏳ โหวตเตะ" : "👢 โหวตเตะ"}
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  playTactileSound("flip", !soundEnabled);
-                  onToggleSound();
-                }}
-                className={`px-2.5 py-1.5 rounded-full bg-black/45 border border-brass/35 text-xs font-heading font-semibold ${
-                  soundEnabled ? "text-brass-light" : "text-ivory/55"
-                }`}
-              >
-                {soundEnabled ? "🔊 เสียง" : "🔇 ปิดเสียง"}
-              </button>
-
-              {onToggleVoice && (
-                <button
-                  type="button"
-                  onClick={onToggleVoice}
-                  className={`px-2.5 py-1.5 rounded-full bg-black/45 border border-brass/35 text-xs font-heading font-semibold ${
-                    voiceEnabled ? "text-brass-light" : "text-ivory/55"
-                  }`}
-                  title="เปิด/ปิดเสียงพูดประกาศภาษาไทยอัตโนมัติ"
-                >
-                  {voiceEnabled ? "🗣️ เสียงพูด" : "ปิดพูด"}
-                </button>
-              )}
-
-              {onToggleHaptics && (
-                <button
-                  type="button"
-                  onClick={onToggleHaptics}
-                  className={`px-2.5 py-1.5 rounded-full bg-black/45 border border-brass/35 text-xs font-heading font-semibold ${
-                    hapticsEnabled ? "text-brass-light" : "text-ivory/55"
-                  }`}
-                  title="เปิด/ปิดการสั่นเตือน"
-                >
-                  {hapticsEnabled ? "📳 สั่น" : "ปิดสั่น"}
-                </button>
-              )}
-
-              <button
-                type="button"
-                onClick={() => {
-                  playTactileSound("card", soundEnabled);
-                  setRulesOpen(true);
-                }}
-                className="px-2.5 py-1.5 rounded-full bg-black/45 border border-brass/35 text-xs font-heading font-semibold text-ivory hover:border-brass"
-              >
-                📖 กติกา
-              </button>
-            </div>
           </div>
 
           {error && (

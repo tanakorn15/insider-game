@@ -6,7 +6,14 @@ import { doc, onSnapshot } from "firebase/firestore";
 import { GameplayTabletop } from "@/components/GameplayTabletop";
 import { LobbyTabletop } from "@/components/LobbyTabletop";
 import { getClientDb } from "@/lib/firebaseClient";
-import { playTactileSound, syncWakeLock, unlockAudio, vibrate } from "@/lib/sound";
+import {
+  playTactileSound,
+  speakThaiAnnouncement,
+  syncWakeLock,
+  unlockAudio,
+  vibrate,
+  warmUpThaiVoices,
+} from "@/lib/sound";
 import type {
   PublicRoomState,
   SecretRevealResponse,
@@ -141,6 +148,7 @@ export default function RoomPage() {
 
   // Unlock iOS Safari AudioContext on first user touch & keep Screen Wake Lock during timers
   useEffect(() => {
+    warmUpThaiVoices();
     document.addEventListener("pointerdown", unlockAudio, {
       once: true,
       passive: true,
@@ -371,19 +379,43 @@ export default function RoomPage() {
         setTimeout(() => setTimerAlertPulse(false), 950);
 
         if (cp === 0) {
-          playTactileSound("alarm", soundEnabled);
+          playTactileSound("alarm", effectiveTableSound);
           vibrate([120, 60, 120, 60, 180], hapticsEnabled);
+          if (room.status === "phase2" || room.status === "vote") {
+            speakThaiAnnouncement(
+              "หมดเวลาแล้วครับ!",
+              voiceEnabled && effectiveTableSound,
+              180
+            );
+          }
         } else if (cp === 10) {
-          playTactileSound("warning", soundEnabled);
+          playTactileSound("warning", effectiveTableSound);
           vibrate([80, 45, 80], hapticsEnabled);
+          speakThaiAnnouncement(
+            "เหลือเวลา 10 วินาที!",
+            voiceEnabled && effectiveTableSound,
+            160
+          );
         } else {
-          playTactileSound("warning", soundEnabled);
+          playTactileSound("warning", effectiveTableSound);
           vibrate([50, 40, 50], hapticsEnabled);
+          speakThaiAnnouncement(
+            cp === 60 ? "เหลือเวลา 1 นาทีครับ" : "เหลือเวลา 30 วินาทีครับ",
+            voiceEnabled && effectiveTableSound,
+            160
+          );
         }
         break;
       }
     }
-  }, [room, currentPlayer, remainingSec, soundEnabled, hapticsEnabled]);
+  }, [
+    room,
+    currentPlayer,
+    remainingSec,
+    effectiveTableSound,
+    voiceEnabled,
+    hapticsEnabled,
+  ]);
 
   // Auto-notify server on Phase 1 timeout and Vote timeout (NEVER auto-skip Phase 2!)
   useEffect(() => {
@@ -790,6 +822,9 @@ export default function RoomPage() {
           setVoiceEnabled((prev) => {
             const next = !prev;
             localStorage.setItem("insider_voice", next ? "on" : "off");
+            if (next) {
+              speakThaiAnnouncement("เปิดเสียงพากษ์ภาษาไทยแล้วครับ", true);
+            }
             return next;
           });
         }}
@@ -853,6 +888,9 @@ export default function RoomPage() {
         setVoiceEnabled((prev) => {
           const next = !prev;
           localStorage.setItem("insider_voice", next ? "on" : "off");
+          if (next) {
+            speakThaiAnnouncement("เปิดเสียงพากษ์ภาษาไทยแล้วครับ", true);
+          }
           return next;
         });
       }}

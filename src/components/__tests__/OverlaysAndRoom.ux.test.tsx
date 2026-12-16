@@ -40,9 +40,11 @@ vi.mock("@/lib/firebaseClient", () => ({
 
 vi.mock("@/lib/sound", () => ({
   playTactileSound: vi.fn(),
+  speakThaiAnnouncement: vi.fn(),
   syncWakeLock: vi.fn().mockResolvedValue(undefined),
   unlockAudio: vi.fn(),
   vibrate: vi.fn(),
+  warmUpThaiVoices: vi.fn().mockReturnValue(null),
 }));
 
 describe("Overlays & RoomPage UX/UI", () => {
