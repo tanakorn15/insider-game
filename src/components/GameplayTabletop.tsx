@@ -11,7 +11,15 @@ import {
   validateKickTarget,
   type GroupedVoteTarget,
 } from "@/lib/roomRules";
-import { playTactileSound, speakThaiAnnouncement, vibrate } from "@/lib/sound";
+import {
+  getThaiVoiceStatus,
+  playTactileSound,
+  speakThaiAnnouncement,
+  subscribeThaiVoices,
+  unlockAudio,
+  vibrate,
+  type ThaiVoiceStatus,
+} from "@/lib/sound";
 import { LandscapeGuard } from "@/components/LandscapeGuard";
 import { RulesModal } from "@/components/RulesModal";
 import { SoftSpotlight, type SpotlightStep } from "@/components/SoftSpotlight";
@@ -126,6 +134,11 @@ export function GameplayTabletop({
   const [confirmExitOpen, setConfirmExitOpen] = useState(false);
   const [pickingKickTarget, setPickingKickTarget] = useState(false);
   const [toastText, setToastText] = useState<string | null>(null);
+  const [voiceStatus, setVoiceStatus] = useState<ThaiVoiceStatus>({
+    supported: true,
+    available: false,
+    voiceName: null,
+  });
   const [celebrationSplash, setCelebrationSplash] = useState<{
     kind:
       | "word_found"
@@ -184,6 +197,11 @@ export function GameplayTabletop({
     if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
     toastTimerRef.current = setTimeout(() => setToastText(null), 2600);
   }
+
+  useEffect(() => {
+    setVoiceStatus(getThaiVoiceStatus());
+    return subscribeThaiVoices(() => setVoiceStatus(getThaiVoiceStatus()));
+  }, []);
 
   useEffect(() => {
     const updateVp = () => setIsDesktopViewport(window.innerWidth >= 900);
@@ -344,8 +362,7 @@ export function GameplayTabletop({
       pendingWordSpeechRef.current = false;
       speakThaiAnnouncement(
         `ทายถูกแล้ว! คำลับคือ ${secret.word}`,
-        tableVoiceActive,
-        220
+        tableVoiceActive
       );
     }
   }, [room.status, secret?.word, tableVoiceActive]);
@@ -359,7 +376,7 @@ export function GameplayTabletop({
     if (prevStatusRef.current === "roleReveal" && room.status === "phase1") {
       playTactileSound("chime", tableAudioActive);
       vibrate(20, hapticsEnabled);
-      speakThaiAnnouncement("เริ่มสืบหาคำลับครับ", tableVoiceActive, 180);
+      speakThaiAnnouncement("เริ่มสืบหาคำลับครับ", tableVoiceActive);
     }
     if (prevStatusRef.current === "phase1" && room.status === "phase2") {
       playTactileSound("fanfare", tableAudioActive);
@@ -369,8 +386,7 @@ export function GameplayTabletop({
         pendingWordSpeechRef.current = false;
         speakThaiAnnouncement(
           `ทายถูกแล้ว! คำลับคือ ${secret.word}`,
-          tableVoiceActive,
-          220
+          tableVoiceActive
         );
       } else {
         pendingWordSpeechRef.current = true;
@@ -381,8 +397,7 @@ export function GameplayTabletop({
       vibrate([30, 40, 30], hapticsEnabled);
       speakThaiAnnouncement(
         "เข้าสู่ช่วงโหวต ชี้ตัวอินไซเดอร์ครับ",
-        tableVoiceActive,
-        180
+        tableVoiceActive
       );
     }
     if (
@@ -397,8 +412,7 @@ export function GameplayTabletop({
         isTieMiss
           ? "คะแนนเสมอกัน! ทายผิด ฝ่ายอินไซเดอร์ชนะ!"
           : `${room.sealedVerdict?.accusedName ?? "คนนี้"} ไม่ใช่อินไซเดอร์! ฝ่ายอินไซเดอร์ชนะ!`,
-        tableVoiceActive,
-        240
+        tableVoiceActive
       );
     }
     if (
@@ -422,8 +436,7 @@ export function GameplayTabletop({
           timeoutInsName
             ? `หมดเวลาแล้ว! คำลับคือ ${timeoutWord} อินไซเดอร์ตัวจริงคือ ${timeoutInsName}`
             : `หมดเวลาแล้ว! คำลับคือ ${timeoutWord}`,
-          tableVoiceActive,
-          240
+          tableVoiceActive
         );
       } else if (room.verdict) {
         const entry = Object.entries(room.verdict.rolesByPlayerId).find(
@@ -442,8 +455,7 @@ export function GameplayTabletop({
             insName
               ? `ถูกต้อง! ${insName} คืออินไซเดอร์ตัวจริง ชาวบ้านและมาสเตอร์ชนะ!`
               : "ถูกต้อง! ชาวบ้านและมาสเตอร์ชนะ!",
-            tableVoiceActive,
-            240
+            tableVoiceActive
           );
         } else {
           playTactileSound("dramatic", tableAudioActive);
@@ -453,8 +465,7 @@ export function GameplayTabletop({
             insName
               ? `อินไซเดอร์ตัวจริงคือ ${insName}!`
               : "เปิดเฉลยอินไซเดอร์ตัวจริง!",
-            tableVoiceActive,
-            240
+            tableVoiceActive
           );
         }
       }
@@ -3189,14 +3200,49 @@ export function GameplayTabletop({
               <span>{soundEnabled ? "🔊 ON" : "🔇 OFF"}</span>
             </button>
             {onToggleVoice && (
-              <button
-                type="button"
-                onClick={onToggleVoice}
-                className="w-full min-h-[44px] px-4 rounded-xl bg-white border border-ink/15 font-heading text-sm font-bold flex items-center justify-between"
-              >
-                <span>เสียงพูดประกาศ (TTS)</span>
-                <span>{voiceEnabled ? "🗣️ ON" : "OFF"}</span>
-              </button>
+              <div className="w-full rounded-xl bg-white border border-ink/15 p-2.5 flex flex-col gap-1.5">
+                <button
+                  type="button"
+                  onClick={onToggleVoice}
+                  className="w-full min-h-[36px] px-1.5 font-heading text-sm font-bold flex items-center justify-between"
+                >
+                  <span>เสียงพูดประกาศ (TTS)</span>
+                  <span>{voiceEnabled ? "🗣️ ON" : "OFF"}</span>
+                </button>
+                <div className="flex items-center justify-between gap-2 px-1.5 pt-1 border-t border-ink/10 text-[11px]">
+                  <span
+                    className={
+                      !voiceStatus.supported || !voiceStatus.available
+                        ? "text-crimson font-semibold"
+                        : "text-emeraldInk font-semibold truncate"
+                    }
+                  >
+                    {!voiceStatus.supported
+                      ? "เบราว์เซอร์ไม่รองรับ TTS"
+                      : voiceStatus.available
+                      ? `พบเสียงไทย: ${voiceStatus.voiceName}`
+                      : "⚠️ ยังไม่พบเสียงภาษาไทย (th-TH)"}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      unlockAudio();
+                      const nextStatus = getThaiVoiceStatus();
+                      setVoiceStatus(nextStatus);
+                      speakThaiAnnouncement(
+                        "ทดสอบเสียงพากษ์ภาษาไทย พร้อมเริ่มเกมครับ",
+                        true
+                      );
+                      if (!nextStatus.available) {
+                        showToast("⚠️ เครื่องนี้ยังไม่พบเสียงภาษาไทย (th-TH)");
+                      }
+                    }}
+                    className="px-2.5 py-1 rounded-lg bg-[#230E12] text-brass-light font-heading text-[11px] font-bold shrink-0"
+                  >
+                    🔊 ทดสอบเสียง
+                  </button>
+                </div>
+              </div>
             )}
             {onToggleHaptics && (
               <button

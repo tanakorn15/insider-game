@@ -39,8 +39,14 @@ vi.mock("@/lib/firebaseClient", () => ({
 }));
 
 vi.mock("@/lib/sound", () => ({
+  getThaiVoiceStatus: vi.fn().mockReturnValue({
+    supported: true,
+    available: true,
+    voiceName: "Google ไทย",
+  }),
   playTactileSound: vi.fn(),
   speakThaiAnnouncement: vi.fn(),
+  subscribeThaiVoices: vi.fn().mockReturnValue(() => {}),
   syncWakeLock: vi.fn().mockResolvedValue(undefined),
   unlockAudio: vi.fn(),
   vibrate: vi.fn(),

@@ -23,8 +23,16 @@ let audioCtx: AudioContext | null = null;
 let wakeLockSentinel: WakeLockSentinel | null = null;
 let cachedThaiVoice: SpeechSynthesisVoice | null = null;
 let voicesListenerBound = false;
+let speechUnlocked = false;
 let activeUtteranceRef: SpeechSynthesisUtterance | null = null;
 let pendingSpeakTimer: ReturnType<typeof setTimeout> | null = null;
+const voiceSubscribers = new Set<() => void>();
+
+export interface ThaiVoiceStatus {
+  supported: boolean;
+  available: boolean;
+  voiceName: string | null;
+}
 
 function pickThaiVoice(voices: SpeechSynthesisVoice[]): SpeechSynthesisVoice | null {
   if (!voices || voices.length === 0) return null;
@@ -50,7 +58,10 @@ export function warmUpThaiVoices(): SpeechSynthesisVoice | null {
       try {
         const list = synth.getVoices ? synth.getVoices() : [];
         const picked = pickThaiVoice(list);
-        if (picked) cachedThaiVoice = picked;
+        if (picked !== cachedThaiVoice) {
+          cachedThaiVoice = picked;
+          voiceSubscribers.forEach((cb) => cb());
+        }
       } catch {
         // Ignore voice lookup errors
       }
@@ -64,6 +75,33 @@ export function warmUpThaiVoices(): SpeechSynthesisVoice | null {
   } catch {
     return null;
   }
+}
+
+export function getThaiVoiceStatus(): ThaiVoiceStatus {
+  if (typeof window === "undefined") {
+    return { supported: false, available: false, voiceName: null };
+  }
+  const synth = window.speechSynthesis;
+  const supported = Boolean(
+    synth && typeof SpeechSynthesisUtterance !== "undefined"
+  );
+  if (!supported) {
+    return { supported: false, available: false, voiceName: null };
+  }
+  const voice = warmUpThaiVoices();
+  return {
+    supported: true,
+    available: Boolean(voice),
+    voiceName: voice?.name ?? null,
+  };
+}
+
+export function subscribeThaiVoices(cb: () => void): () => void {
+  voiceSubscribers.add(cb);
+  warmUpThaiVoices();
+  return () => {
+    voiceSubscribers.delete(cb);
+  };
 }
 
 export function unlockAudio(): void {
@@ -81,7 +119,25 @@ export function unlockAudio(): void {
     if (audioCtx && audioCtx.state === "suspended") {
       void audioCtx.resume().catch(() => {});
     }
-    warmUpThaiVoices();
+    const thaiVoice = warmUpThaiVoices();
+
+    // Unlock iOS/Mobile Web Speech inside direct user gesture
+    const synth = window.speechSynthesis;
+    if (
+      !speechUnlocked &&
+      synth &&
+      typeof SpeechSynthesisUtterance !== "undefined"
+    ) {
+      speechUnlocked = true;
+      if (!synth.speaking && !synth.pending) {
+        const silent = new SpeechSynthesisUtterance(" ");
+        silent.volume = 0;
+        silent.rate = 10;
+        silent.lang = thaiVoice?.lang || "th-TH";
+        if (thaiVoice) silent.voice = thaiVoice;
+        synth.speak(silent);
+      }
+    }
   } catch {
     // Ignore audio context unlock errors
   }
@@ -429,6 +485,9 @@ export function speakThaiAnnouncement(
     const waitMs = Math.max(delayMs, wasBusy ? 45 : 0);
     const runSpeak = () => {
       try {
+        if (synth.paused) {
+          synth.resume();
+        }
         const utter = new SpeechSynthesisUtterance(text);
         utter.lang = thaiVoice?.lang || "th-TH";
         utter.rate = 1.02;

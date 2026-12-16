@@ -384,8 +384,7 @@ export default function RoomPage() {
           if (room.status === "phase2" || room.status === "vote") {
             speakThaiAnnouncement(
               "หมดเวลาแล้วครับ!",
-              voiceEnabled && effectiveTableSound,
-              180
+              voiceEnabled && effectiveTableSound
             );
           }
         } else if (cp === 10) {
@@ -393,16 +392,14 @@ export default function RoomPage() {
           vibrate([80, 45, 80], hapticsEnabled);
           speakThaiAnnouncement(
             "เหลือเวลา 10 วินาที!",
-            voiceEnabled && effectiveTableSound,
-            160
+            voiceEnabled && effectiveTableSound
           );
         } else {
           playTactileSound("warning", effectiveTableSound);
           vibrate([50, 40, 50], hapticsEnabled);
           speakThaiAnnouncement(
             cp === 60 ? "เหลือเวลา 1 นาทีครับ" : "เหลือเวลา 30 วินาทีครับ",
-            voiceEnabled && effectiveTableSound,
-            160
+            voiceEnabled && effectiveTableSound
           );
         }
         break;
@@ -819,6 +816,7 @@ export default function RoomPage() {
           });
         }}
         onToggleVoice={() => {
+          unlockAudio();
           setVoiceEnabled((prev) => {
             const next = !prev;
             localStorage.setItem("insider_voice", next ? "on" : "off");
@@ -885,6 +883,7 @@ export default function RoomPage() {
         });
       }}
       onToggleVoice={() => {
+        unlockAudio();
         setVoiceEnabled((prev) => {
           const next = !prev;
           localStorage.setItem("insider_voice", next ? "on" : "off");

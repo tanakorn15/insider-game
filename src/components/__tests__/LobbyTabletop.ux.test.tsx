@@ -11,7 +11,15 @@ vi.mock("qrcode", () => ({
 }));
 
 vi.mock("@/lib/sound", () => ({
+  getThaiVoiceStatus: vi.fn().mockReturnValue({
+    supported: true,
+    available: true,
+    voiceName: "Google ไทย",
+  }),
   playTactileSound: vi.fn(),
+  speakThaiAnnouncement: vi.fn(),
+  subscribeThaiVoices: vi.fn().mockReturnValue(() => {}),
+  unlockAudio: vi.fn(),
   vibrate: vi.fn(),
 }));
 
@@ -235,6 +243,7 @@ describe("LobbyTabletop UX/UI — Circle Gathering, QR Share & Host Controls", (
 
     await user.click(screen.getByRole("button", { name: /เสียงพูดประกาศ/i }));
     expect(onToggleVoice).toHaveBeenCalledTimes(1);
+    expect(screen.getByText(/พบเสียงไทย: Google ไทย/i)).toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: /สั่นเตือนเวลา/i }));
     expect(onToggleHaptics).toHaveBeenCalledTimes(1);

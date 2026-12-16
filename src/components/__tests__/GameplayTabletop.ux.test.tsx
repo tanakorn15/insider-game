@@ -18,8 +18,15 @@ vi.mock("qrcode", () => ({
 }));
 
 vi.mock("@/lib/sound", () => ({
+  getThaiVoiceStatus: vi.fn().mockReturnValue({
+    supported: true,
+    available: true,
+    voiceName: "Google ไทย",
+  }),
   playTactileSound: vi.fn(),
   speakThaiAnnouncement: vi.fn(),
+  subscribeThaiVoices: vi.fn().mockReturnValue(() => {}),
+  unlockAudio: vi.fn(),
   vibrate: vi.fn(),
 }));
 
@@ -822,8 +829,7 @@ describe("GameplayTabletop UX/UI — Real-Life Circle Flow Across All Phases", (
       expect(vibrate).toHaveBeenCalledWith([80, 50, 80, 50, 180], true);
       expect(speakThaiAnnouncement).toHaveBeenCalledWith(
         "ทายถูกแล้ว! คำลับคือ หมูกระทะ",
-        true,
-        220
+        true
       );
 
       // Tap overlay dismisses immediately
@@ -881,8 +887,7 @@ describe("GameplayTabletop UX/UI — Real-Life Circle Flow Across All Phases", (
       expect(playTactileSound).toHaveBeenCalledWith("buzzer", true);
       expect(speakThaiAnnouncement).toHaveBeenCalledWith(
         "ก้อง ไม่ใช่อินไซเดอร์! ฝ่ายอินไซเดอร์ชนะ!",
-        true,
-        240
+        true
       );
 
       // 3. Real Insider reveal (verdictChecked -> verdict)
@@ -923,8 +928,7 @@ describe("GameplayTabletop UX/UI — Real-Life Circle Flow Across All Phases", (
       expect(playTactileSound).toHaveBeenCalledWith("dramatic", true);
       expect(speakThaiAnnouncement).toHaveBeenCalledWith(
         "อินไซเดอร์ตัวจริงคือ แพรว!",
-        true,
-        240
+        true
       );
     });
   });

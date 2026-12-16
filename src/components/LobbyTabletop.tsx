@@ -8,7 +8,15 @@ import {
   getKickMajorityCount,
   validateKickTarget,
 } from "@/lib/roomRules";
-import { playTactileSound, vibrate } from "@/lib/sound";
+import {
+  getThaiVoiceStatus,
+  playTactileSound,
+  speakThaiAnnouncement,
+  subscribeThaiVoices,
+  unlockAudio,
+  vibrate,
+  type ThaiVoiceStatus,
+} from "@/lib/sound";
 import { LandscapeGuard } from "@/components/LandscapeGuard";
 import { RulesModal } from "@/components/RulesModal";
 import type {
@@ -110,6 +118,16 @@ export function LobbyTabletop({
   const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
   const [modalCopied, setModalCopied] = useState(false);
   const [canNativeShare, setCanNativeShare] = useState(false);
+  const [voiceStatus, setVoiceStatus] = useState<ThaiVoiceStatus>({
+    supported: true,
+    available: false,
+    voiceName: null,
+  });
+
+  useEffect(() => {
+    setVoiceStatus(getThaiVoiceStatus());
+    return subscribeThaiVoices(() => setVoiceStatus(getThaiVoiceStatus()));
+  }, []);
 
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const modalCopyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -1128,14 +1146,45 @@ export function LobbyTabletop({
             </button>
 
             {onToggleVoice && (
-              <button
-                type="button"
-                onClick={onToggleVoice}
-                className="w-full min-h-[44px] px-4 rounded-xl bg-white border border-ink/15 font-heading text-sm font-bold flex items-center justify-between"
-              >
-                <span>เสียงพูดประกาศ (TTS)</span>
-                <span>{voiceEnabled ? "🗣️ ON" : "OFF"}</span>
-              </button>
+              <div className="w-full rounded-xl bg-white border border-ink/15 p-2.5 flex flex-col gap-1.5">
+                <button
+                  type="button"
+                  onClick={onToggleVoice}
+                  className="w-full min-h-[36px] px-1.5 font-heading text-sm font-bold flex items-center justify-between"
+                >
+                  <span>เสียงพูดประกาศ (TTS)</span>
+                  <span>{voiceEnabled ? "🗣️ ON" : "OFF"}</span>
+                </button>
+                <div className="flex items-center justify-between gap-2 px-1.5 pt-1 border-t border-ink/10 text-[11px]">
+                  <span
+                    className={
+                      !voiceStatus.supported || !voiceStatus.available
+                        ? "text-crimson font-semibold"
+                        : "text-emeraldInk font-semibold truncate"
+                    }
+                  >
+                    {!voiceStatus.supported
+                      ? "เบราว์เซอร์ไม่รองรับ TTS"
+                      : voiceStatus.available
+                      ? `พบเสียงไทย: ${voiceStatus.voiceName}`
+                      : "⚠️ ยังไม่พบเสียงภาษาไทย (th-TH)"}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      unlockAudio();
+                      setVoiceStatus(getThaiVoiceStatus());
+                      speakThaiAnnouncement(
+                        "ทดสอบเสียงพากษ์ภาษาไทย พร้อมเริ่มเกมครับ",
+                        true
+                      );
+                    }}
+                    className="px-2.5 py-1 rounded-lg bg-[#230E12] text-brass-light font-heading text-[11px] font-bold shrink-0"
+                  >
+                    🔊 ทดสอบเสียง
+                  </button>
+                </div>
+              </div>
             )}
 
             {onToggleHaptics && (
