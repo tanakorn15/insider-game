@@ -6,12 +6,15 @@ import {
   formatMMSS,
   incrementScoreboard,
   materializeVerdict,
+  pickNextBotName,
   resolveSingleVoteToSealed,
 } from "@/lib/gameEngine";
 import {
   getEligibleKickVoterIds,
   getKickMajorityCount,
   groupVotesByTarget,
+  isDuplicatePlayerName,
+  sanitizePlayerName,
   validateKickTarget,
 } from "@/lib/roomRules";
 import { makePlayers, makeRoom } from "@/test/fixtures";
@@ -155,5 +158,20 @@ describe("Tabletop Rules & Engine UX Invariants", () => {
     const verdict = materializeVerdict(res.sealedVerdict, res.pendingVerdict);
     expect(verdict.accusedName).toBe("ก้อง");
     expect(verdict.maxVotes).toBe(2);
+  });
+
+  it("prevents duplicate player names across whitespace, zero-width chars, case, and bot naming", () => {
+    expect(sanitizePlayerName("  บอท\u200B   โมจิ  ")).toBe("บอท โมจิ");
+    const existing = [
+      ...makePlayers(3),
+      { id: "p4", name: "บอท โมจิ", seatIndex: 3, joinedAt: 4, isBot: false },
+    ];
+    expect(isDuplicatePlayerName(existing, "  มายด์\u200B ")).toBe(true);
+    expect(isDuplicatePlayerName(existing, "บอท   โมจิ")).toBe(true);
+    expect(isDuplicatePlayerName(existing, "ต้น", "p2")).toBe(false);
+    expect(isDuplicatePlayerName(existing, "เจ")).toBe(false);
+
+    // Bot naming skips human who already named themselves "บอท โมจิ"
+    expect(pickNextBotName(existing)).toBe("บอท คิริน");
   });
 });

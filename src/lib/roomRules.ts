@@ -3,6 +3,31 @@ import type { PublicPlayer, VerdictVoteEntry } from "@/lib/types";
 export const KICK_VOTE_DURATION_MS = 30_000;
 export const MIN_ELIGIBLE_KICK_VOTERS_FOR_HUMAN = 2;
 
+export function sanitizePlayerName(raw: string): string {
+  return String(raw ?? "")
+    .normalize("NFC")
+    .replace(/[\u200B-\u200D\uFEFF]/g, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 20);
+}
+
+export function normalizePlayerNameKey(name: string): string {
+  return sanitizePlayerName(name).toLowerCase();
+}
+
+export function isDuplicatePlayerName(
+  players: PublicPlayer[],
+  candidateName: string,
+  excludePlayerId?: string
+): boolean {
+  const key = normalizePlayerNameKey(candidateName);
+  if (!key) return false;
+  return players.some(
+    (p) => p.id !== excludePlayerId && normalizePlayerNameKey(p.name) === key
+  );
+}
+
 export function getEligibleKickVoterIds(
   players: PublicPlayer[],
   targetId: string

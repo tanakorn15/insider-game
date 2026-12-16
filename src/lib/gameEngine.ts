@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { normalizePlayerNameKey } from "@/lib/roomRules";
 import type {
   MasterMode,
   PendingVerdictSecret,
@@ -29,13 +30,13 @@ const BOT_PERSONAS = [
 ];
 
 export function pickNextBotName(players: PublicPlayer[]): string {
-  const existing = new Set(players.map((p) => p.name.toLowerCase()));
+  const existing = new Set(players.map((p) => normalizePlayerNameKey(p.name)));
   for (const name of BOT_PERSONAS) {
-    if (!existing.has(name.toLowerCase())) return name;
+    if (!existing.has(normalizePlayerNameKey(name))) return name;
   }
   for (let i = 1; i <= 20; i++) {
     const candidate = `บอท #${i}`;
-    if (!existing.has(candidate.toLowerCase())) return candidate;
+    if (!existing.has(normalizePlayerNameKey(candidate))) return candidate;
   }
   return `บอท ${crypto.randomInt(100, 999)}`;
 }

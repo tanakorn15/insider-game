@@ -511,7 +511,10 @@ export async function POST(req: Request) {
               payload: { error: "โต๊ะเต็มแล้ว (สูงสุด 8 ที่นั่ง)" },
             };
           }
-          const botName = pickNextBotName(room.players);
+          const botName = pickNextBotName([
+            ...room.players,
+            ...(room.pendingPlayers ?? []),
+          ]);
           const nextPlayers: PublicPlayer[] = [
             ...room.players,
             {

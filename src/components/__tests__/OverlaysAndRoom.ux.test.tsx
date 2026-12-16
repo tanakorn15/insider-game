@@ -186,7 +186,18 @@ describe("Overlays & RoomPage UX/UI", () => {
       expect(screen.getByText("เข้าร่วมวง AB12")).toBeInTheDocument();
     });
 
-    await user.type(screen.getByLabelText(/ตั้งชื่อเล่นของคุณ/i), "เจ");
+    // Duplicate name (even with extra spaces) warns immediately and blocks submit
+    const nameInput = screen.getByLabelText(/ตั้งชื่อเล่นของคุณ/i);
+    await user.type(nameInput, "  ต้น  ");
+    expect(
+      screen.getByText(/ชื่อ “ต้น” มีคนใช้ในห้องนี้แล้ว/i)
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: /เข้าคิวรอรอบถัดไป/i })
+    ).toBeDisabled();
+
+    await user.clear(nameInput);
+    await user.type(nameInput, "เจ");
     await user.click(screen.getByRole("button", { name: /เข้าคิวรอรอบถัดไป/i }));
 
     await waitFor(() => {

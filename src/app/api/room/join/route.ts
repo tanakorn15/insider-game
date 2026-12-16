@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getAdminDb } from "@/lib/firebaseAdmin";
 import { generateId, generateSecretToken } from "@/lib/gameEngine";
+import { isDuplicatePlayerName, sanitizePlayerName } from "@/lib/roomRules";
 import type { PublicRoomState, SecretRoomState } from "@/lib/types";
 
 export async function POST(req: Request) {
@@ -10,7 +11,7 @@ export async function POST(req: Request) {
       .trim()
       .toUpperCase()
       .replace(/[^A-Z0-9]/g, "");
-    const playerName = String(body?.playerName ?? "").trim().slice(0, 20);
+    const playerName = sanitizePlayerName(String(body?.playerName ?? ""));
     const prevPlayerId = body?.playerId ? String(body.playerId) : null;
     const prevToken = body?.playerToken ? String(body.playerToken) : null;
 
@@ -70,13 +71,14 @@ export async function POST(req: Request) {
         };
       }
 
-      const duplicateName = [...room.players, ...pendingPlayers].some(
-        (p) => p.name.toLowerCase() === playerName.toLowerCase()
+      const duplicateName = isDuplicatePlayerName(
+        [...room.players, ...pendingPlayers],
+        playerName
       );
       if (duplicateName) {
         return {
           status: 409,
-          payload: { error: `ชื่อ "${playerName}" มีคนใช้ในห้องนี้แล้ว` },
+          payload: { error: `ชื่อ "${playerName}" มีคนใช้ในห้องนี้แล้ว กรุณาใช้ชื่ออื่น` },
         };
       }
 

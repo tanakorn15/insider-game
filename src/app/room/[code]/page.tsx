@@ -6,6 +6,7 @@ import { doc, onSnapshot } from "firebase/firestore";
 import { GameplayTabletop } from "@/components/GameplayTabletop";
 import { LobbyTabletop } from "@/components/LobbyTabletop";
 import { getClientDb } from "@/lib/firebaseClient";
+import { isDuplicatePlayerName, sanitizePlayerName } from "@/lib/roomRules";
 import {
   playTactileSound,
   speakThaiAnnouncement,
@@ -562,9 +563,19 @@ export default function RoomPage() {
   async function handleInlineJoin(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
-    const clean = joinName.trim();
+    const clean = sanitizePlayerName(joinName);
     if (!clean) {
       setError("กรุณากรอกชื่อเล่นก่อนเข้าห้อง");
+      return;
+    }
+    if (
+      room &&
+      isDuplicatePlayerName(
+        [...room.players, ...(room.pendingPlayers ?? [])],
+        clean
+      )
+    ) {
+      setError(`ชื่อ "${clean}" มีคนใช้ในห้องนี้แล้ว กรุณาใช้ชื่ออื่น`);
       return;
     }
     setJoining(true);
@@ -728,6 +739,11 @@ export default function RoomPage() {
       room.status !== "lobby" &&
       room.status !== "verdict" &&
       room.status !== "timeout";
+    const allCurrentMembers = [...room.players, ...(room.pendingPlayers ?? [])];
+    const cleanInlineName = sanitizePlayerName(joinName);
+    const inlineDuplicateName = Boolean(
+      cleanInlineName && isDuplicatePlayerName(allCurrentMembers, cleanInlineName)
+    );
     return (
       <main className="tabletop-stage">
         <div className="table-overhead-lamp" aria-hidden="true" />
@@ -741,6 +757,11 @@ export default function RoomPage() {
                   มีผู้เล่นนั่งรอแล้ว {room.players.length}/8 คน
                   {isMidGame ? " (เกมกำลังดำเนินอยู่ — เข้าคิวรอรอบถัดไปได้ทันที)" : ""}
                 </p>
+                {allCurrentMembers.length > 0 && (
+                  <p className="lobby-sub" style={{ marginTop: 4 }}>
+                    ชื่อในห้องตอนนี้: {allCurrentMembers.map((p) => p.name).join(", ")}
+                  </p>
+                )}
               </div>
             </header>
 
@@ -763,13 +784,25 @@ export default function RoomPage() {
                   placeholder="เช่น ต้น, แพรว..."
                   maxLength={20}
                   value={joinName}
-                  onChange={(e) => setJoinName(e.target.value)}
+                  onChange={(e) => {
+                    setJoinName(e.target.value);
+                    if (error) setError(null);
+                  }}
                 />
+                {inlineDuplicateName && (
+                  <p
+                    role="alert"
+                    className="error-banner"
+                    style={{ marginTop: 6 }}
+                  >
+                    ชื่อ “{cleanInlineName}” มีคนใช้ในห้องนี้แล้ว กรุณาตั้งชื่ออื่น
+                  </p>
+                )}
               </div>
               <button
                 type="submit"
                 className="play-primary-btn"
-                disabled={joining}
+                disabled={joining || inlineDuplicateName}
               >
                 <span>
                   {joining

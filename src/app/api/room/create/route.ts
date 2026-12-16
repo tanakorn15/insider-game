@@ -8,12 +8,13 @@ import {
   generateRoomCode,
   generateSecretToken,
 } from "@/lib/gameEngine";
+import { sanitizePlayerName } from "@/lib/roomRules";
 import type { DeckId, PublicRoomState, SecretRoomState } from "@/lib/types";
 
 export async function POST(req: Request) {
   try {
     const body = await req.json();
-    const playerName = String(body?.playerName ?? "").trim().slice(0, 20);
+    const playerName = sanitizePlayerName(String(body?.playerName ?? ""));
     const deck = (body?.deck ?? "all") as DeckId;
 
     if (!playerName) {

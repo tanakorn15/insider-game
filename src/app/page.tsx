@@ -9,6 +9,7 @@ import {
 } from "react";
 import { useRouter } from "next/navigation";
 import { WORD_BANK } from "@/data/words";
+import { sanitizePlayerName } from "@/lib/roomRules";
 import { playTactileSound } from "@/lib/sound";
 import type { DeckId } from "@/lib/types";
 import "./home.css";
@@ -345,7 +346,7 @@ export default function HomePage() {
   }
 
   function validateNickname(): string | null {
-    const clean = playerName.trim();
+    const clean = sanitizePlayerName(playerName);
     if (!clean) {
       setNicknameError(true);
       setShakeIdentity(false);
