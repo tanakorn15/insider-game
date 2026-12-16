@@ -37,6 +37,7 @@ export async function POST(req: Request) {
         role: "commoner" as Role,
         word: null,
         category: null,
+        wordVersion: room.wordVersion ?? 1,
         serverNow: Date.now(),
       });
     }
@@ -47,8 +48,8 @@ export async function POST(req: Request) {
 
     const isPostGuessPhase =
       room.status === "phase2" ||
-      room.status === "voteA" ||
-      room.status === "voteB" ||
+      room.status === "vote" ||
+      room.status === "verdictSealed" ||
       room.status === "verdict" ||
       room.status === "timeout";
     const canSeeWord = role === "master" || role === "insider" || isPostGuessPhase;
@@ -58,6 +59,7 @@ export async function POST(req: Request) {
       role,
       word: canSeeWord ? secret.word : null,
       category: canSeeWord ? secret.category : null,
+      wordVersion: room.wordVersion ?? 1,
       serverNow: Date.now(),
     });
   } catch (err) {

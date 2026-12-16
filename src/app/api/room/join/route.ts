@@ -34,13 +34,15 @@ export async function POST(req: Request) {
 
       const room = roomSnap.data() as PublicRoomState;
       const secret = secretSnap.data() as SecretRoomState;
+      const pendingPlayers = room.pendingPlayers ?? [];
 
-      // Seamless reconnect if matching playerToken exists
+      // Seamless reconnect if matching playerToken exists in active or pending seats
       if (
         prevPlayerId &&
         prevToken &&
         secret.playerTokens[prevPlayerId] === prevToken &&
-        room.players.some((p) => p.id === prevPlayerId)
+        (room.players.some((p) => p.id === prevPlayerId) ||
+          pendingPlayers.some((p) => p.id === prevPlayerId))
       ) {
         return {
           status: 200,
@@ -60,21 +62,15 @@ export async function POST(req: Request) {
         };
       }
 
-      if (room.status !== "lobby") {
-        return {
-          status: 409,
-          payload: { error: "ห้องนี้เริ่มเกมไปแล้ว รอจบตาก่อนนะครับ" },
-        };
-      }
-
-      if (room.players.length >= 8) {
+      const totalSeats = room.players.length + pendingPlayers.length;
+      if (totalSeats >= 8) {
         return {
           status: 409,
           payload: { error: "ห้องเต็มแล้ว (รองรับสูงสุด 8 คน)" },
         };
       }
 
-      const duplicateName = room.players.some(
+      const duplicateName = [...room.players, ...pendingPlayers].some(
         (p) => p.name.toLowerCase() === playerName.toLowerCase()
       );
       if (duplicateName) {
@@ -88,19 +84,53 @@ export async function POST(req: Request) {
       const newToken = generateSecretToken();
       const now = Date.now();
 
-      const updatedPlayers = [
-        ...room.players,
+      const canSitImmediately =
+        room.status === "lobby" ||
+        room.status === "verdict" ||
+        room.status === "timeout";
+
+      if (canSitImmediately) {
+        const updatedPlayers = [
+          ...room.players,
+          {
+            id: newId,
+            name: playerName,
+            seatIndex: room.players.length,
+            joinedAt: now,
+            isBot: false,
+          },
+        ];
+
+        tx.update(roomRef, {
+          players: updatedPlayers,
+          updatedAt: now,
+        });
+        tx.update(secretRef, {
+          [`playerTokens.${newId}`]: newToken,
+        });
+
+        return {
+          status: 200,
+          payload: { roomCode, playerId: newId, playerToken: newToken },
+        };
+      }
+
+      // Mid-game: place friend in next-round waitlist instead of rejecting
+      const updatedPending = [
+        ...pendingPlayers,
         {
           id: newId,
           name: playerName,
-          seatIndex: room.players.length,
+          seatIndex: totalSeats,
           joinedAt: now,
           isBot: false,
         },
       ];
 
       tx.update(roomRef, {
-        players: updatedPlayers,
+        pendingPlayers: updatedPending,
+        systemNotice: `${playerName} เข้ามารอคิวเล่นรอบถัดไปแล้ว`,
+        systemNoticeAt: now,
         updatedAt: now,
       });
       tx.update(secretRef, {
@@ -109,7 +139,12 @@ export async function POST(req: Request) {
 
       return {
         status: 200,
-        payload: { roomCode, playerId: newId, playerToken: newToken },
+        payload: {
+          roomCode,
+          playerId: newId,
+          playerToken: newToken,
+          queued: true,
+        },
       };
     });
 

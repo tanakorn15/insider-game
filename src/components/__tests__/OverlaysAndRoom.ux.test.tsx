@@ -1,0 +1,306 @@
+import { act, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { LandscapeGuard } from "@/components/LandscapeGuard";
+import { RulesModal } from "@/components/RulesModal";
+import { SoftSpotlight } from "@/components/SoftSpotlight";
+import RoomPage from "@/app/room/[code]/page";
+import { makePlayers, makeRoom } from "@/test/fixtures";
+import type { PublicRoomState } from "@/lib/types";
+import { playTactileSound, vibrate } from "@/lib/sound";
+
+const pushMock = vi.fn();
+let snapshotCb: ((snap: { exists: () => boolean; data: () => PublicRoomState }) => void) | null =
+  null;
+
+vi.mock("next/navigation", () => ({
+  useParams: () => ({ code: "ab12" }),
+  useRouter: () => ({
+    push: pushMock,
+  }),
+}));
+
+vi.mock("qrcode", () => ({
+  default: {
+    toDataURL: vi.fn().mockResolvedValue("data:image/png;base64,MOCK_QR"),
+  },
+}));
+
+vi.mock("firebase/firestore", () => ({
+  doc: vi.fn((_db, _col, code) => ({ code })),
+  onSnapshot: vi.fn((_ref, onNext) => {
+    snapshotCb = onNext;
+    return vi.fn();
+  }),
+}));
+
+vi.mock("@/lib/firebaseClient", () => ({
+  getClientDb: () => ({}),
+}));
+
+vi.mock("@/lib/sound", () => ({
+  playTactileSound: vi.fn(),
+  syncWakeLock: vi.fn().mockResolvedValue(undefined),
+  unlockAudio: vi.fn(),
+  vibrate: vi.fn(),
+}));
+
+describe("Overlays & RoomPage UX/UI", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    snapshotCb = null;
+  });
+
+  it("renders RulesModal with updated single-vote and Master reveal rules and closes on button click", async () => {
+    const user = userEvent.setup();
+    const onClose = vi.fn();
+
+    const { rerender } = render(<RulesModal open={false} onClose={onClose} />);
+    expect(screen.queryByRole("dialog")).toBeNull();
+
+    rerender(<RulesModal open={true} onClose={onClose} />);
+    const dialog = screen.getByRole("dialog", { name: "กติกาเกม INSIDER" });
+    expect(dialog).toHaveTextContent(/ฝ่าย Insider ชนะทันที/i);
+    expect(dialog).toHaveTextContent(/Master จะกดอนุญาตเปิดเฉลย/i);
+
+    await user.click(screen.getByRole("button", { name: "ปิดกติกา" }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("allows dismissing LandscapeGuard overlay on mobile landscape", async () => {
+    const user = userEvent.setup();
+    const { container } = render(<LandscapeGuard />);
+    const guard = container.firstChild as HTMLElement;
+
+    expect(guard).not.toHaveClass("is-dismissed");
+    await user.click(screen.getByRole("button", { name: "เล่นแนวนอนต่อไป" }));
+    expect(guard).toHaveClass("is-dismissed");
+  });
+
+  it("positions SoftSpotlight around a visible target and invokes Next / Opt-Out", async () => {
+    const user = userEvent.setup();
+    const onNext = vi.fn();
+    const onDismiss = vi.fn();
+    const onOptOut = vi.fn();
+
+    const target = document.createElement("button");
+    target.setAttribute("data-coach-target", "test-btn");
+    target.getBoundingClientRect = () =>
+      ({
+        left: 100,
+        top: 120,
+        width: 140,
+        height: 44,
+        right: 240,
+        bottom: 164,
+        x: 100,
+        y: 120,
+        toJSON: () => {},
+      }) as DOMRect;
+    document.body.appendChild(target);
+
+    render(
+      <SoftSpotlight
+        step={{
+          key: "test:0",
+          selector: '[data-coach-target="test-btn"]',
+          badge: "ฝึกสอน 1/2",
+          title: "แตะปุ่มนี้",
+          desc: "คำอธิบายสั้นๆ",
+          hasNext: true,
+        }}
+        onNext={onNext}
+        onDismiss={onDismiss}
+        onOptOut={onOptOut}
+      />
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText("แตะปุ่มนี้")).toBeInTheDocument();
+    });
+
+    await user.click(screen.getByRole("button", { name: /ถัดไป/i }));
+    expect(onNext).toHaveBeenCalledTimes(1);
+
+    await user.click(screen.getByRole("button", { name: "ไม่ต้องสอนอีก" }));
+    expect(onOptOut).toHaveBeenCalledTimes(1);
+
+    target.remove();
+  });
+
+  it("shows Room Not Found screen when room document does not exist", async () => {
+    const user = userEvent.setup();
+    render(<RoomPage />);
+
+    act(() => {
+      snapshotCb?.({
+        exists: () => false,
+        data: () => makeRoom(),
+      });
+    });
+
+    await waitFor(() => {
+      expect(screen.getByText(/ไม่พบห้อง AB12/i)).toBeInTheDocument();
+    });
+
+    await user.click(screen.getByRole("button", { name: "กลับหน้าหลัก" }));
+    expect(pushMock).toHaveBeenCalledWith("/");
+  });
+
+  it("supports mid-game waitlist queue view when friend joins via invite link during active game", async () => {
+    const user = userEvent.setup();
+    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          playerId: "p5",
+          playerToken: "tok_p5",
+          queued: true,
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      )
+    );
+
+    render(<RoomPage />);
+    act(() => {
+      snapshotCb?.({
+        exists: () => true,
+        data: () =>
+          makeRoom({
+            code: "AB12",
+            status: "phase1",
+            masterId: "p1",
+            players: makePlayers(4),
+          }),
+      });
+    });
+
+    await waitFor(() => {
+      expect(screen.getByText("เข้าร่วมวง AB12")).toBeInTheDocument();
+    });
+
+    await user.type(screen.getByLabelText(/ตั้งชื่อเล่นของคุณ/i), "เจ");
+    await user.click(screen.getByRole("button", { name: /เข้าคิวรอรอบถัดไป/i }));
+
+    await waitFor(() => {
+      expect(localStorage.getItem("insider_session_AB12")).toContain("tok_p5");
+    });
+
+    // Next snapshot shows p5 inside pendingPlayers
+    act(() => {
+      snapshotCb?.({
+        exists: () => true,
+        data: () =>
+          makeRoom({
+            code: "AB12",
+            status: "phase1",
+            masterId: "p1",
+            players: makePlayers(4),
+            pendingPlayers: [
+              { id: "p5", name: "เจ", seatIndex: 4, joinedAt: 1, isBot: false },
+            ],
+          }),
+      });
+    });
+
+    await waitFor(() => {
+      expect(screen.getByText("รอคิวเข้าวงรอบถัดไป")).toBeInTheDocument();
+    });
+  });
+
+  it("notifies player when they are vote-kicked out of the room", async () => {
+    localStorage.setItem(
+      "insider_session_AB12",
+      JSON.stringify({ playerId: "p2", playerToken: "tok_2" })
+    );
+
+    render(<RoomPage />);
+    act(() => {
+      snapshotCb?.({
+        exists: () => true,
+        data: () => makeRoom({ code: "AB12", players: makePlayers(4) }),
+      });
+    });
+
+    await waitFor(() => {
+      expect(screen.getByText(/ผู้เล่นในโต๊ะ/i)).toBeInTheDocument();
+    });
+
+    act(() => {
+      snapshotCb?.({
+        exists: () => true,
+        data: () =>
+          makeRoom({
+            code: "AB12",
+            players: makePlayers(4).filter((p) => p.id !== "p2"),
+            systemNotice: "โหวตนำ ต้น ออกจากห้องสำเร็จ (2/3 เสียง)",
+          }),
+      });
+    });
+
+    await waitFor(() => {
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        /โหวตนำ ต้น ออกจากห้องสำเร็จ/i
+      );
+    });
+    expect(localStorage.getItem("insider_session_AB12")).toBeNull();
+  });
+
+  it("does NOT trigger ping_hand on Space key when focus is on role='button' secret card, and triggers vibration+audio warning near timeout", async () => {
+    const user = userEvent.setup();
+    localStorage.setItem(
+      "insider_session_AB12",
+      JSON.stringify({ playerId: "p2", playerToken: "tok_2" })
+    );
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          playerId: "p2",
+          role: "commoner",
+          word: null,
+          category: null,
+          serverNow: Date.now(),
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      )
+    );
+
+    render(<RoomPage />);
+    const now = Date.now();
+    act(() => {
+      snapshotCb?.({
+        exists: () => true,
+        data: () =>
+          makeRoom({
+            code: "AB12",
+            status: "phase1",
+            masterId: "p1",
+            phase1DurationSec: 300,
+            phaseStartedAt: now - 275_000, // 25s left (< 30s warning threshold!)
+            players: makePlayers(4),
+          }),
+      });
+    });
+
+    await waitFor(() => {
+      expect(
+        screen.getByRole("button", { name: "การ์ดคำลับถูกล็อกสำหรับชาวบ้าน" })
+      ).toBeInTheDocument();
+    });
+
+    // Warning vibration + audio should have fired for <= 30s remaining
+    expect(vibrate).toHaveBeenCalled();
+    expect(playTactileSound).toHaveBeenCalledWith("warning", true);
+
+    const cardEl = screen.getByRole("button", {
+      name: "การ์ดคำลับถูกล็อกสำหรับชาวบ้าน",
+    });
+    cardEl.focus();
+    const callsBeforeSpace = fetchSpy.mock.calls.length;
+    await user.keyboard(" ");
+    // Pressing Space on the role="button" card must NOT send ping_hand action
+    const newActionCalls = fetchSpy.mock.calls
+      .slice(callsBeforeSpace)
+      .filter(([url]) => String(url).includes("/api/room/action"));
+    expect(newActionCalls).toHaveLength(0);
+  });
+});

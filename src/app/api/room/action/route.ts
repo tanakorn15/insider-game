@@ -3,16 +3,17 @@ import { pickRandomWord } from "@/data/words";
 import { getAdminDb } from "@/lib/firebaseAdmin";
 import {
   PHASE1_DURATION_SEC,
+  PHASE2_DEFAULT_SEC,
+  VOTE_DEFAULT_SEC,
   assignRoles,
-  buildBotVotesA,
-  buildBotVotesB,
+  buildBotVotes,
   buildRolesMap,
   computePhaseRemaining,
-  finalizeAccusation,
   formatMMSS,
+  incrementScoreboard,
+  materializeVerdict,
   pickNextBotName,
-  resolveVoteA,
-  resolveVoteB,
+  resolveSingleVoteToSealed,
 } from "@/lib/gameEngine";
 import {
   KICK_VOTE_DURATION_MS,
@@ -24,17 +25,37 @@ import type {
   AnswerType,
   DeckId,
   MasterMode,
+  Phase2Mode,
   PublicPlayer,
   PublicRoomState,
   SecretRoomState,
 } from "@/lib/types";
+
+function mergePendingPlayers(
+  players: PublicPlayer[],
+  pending: PublicPlayer[] | undefined
+): { mergedPlayers: PublicPlayer[]; remainingPending: PublicPlayer[] } {
+  const queue = pending ?? [];
+  if (queue.length === 0) {
+    return { mergedPlayers: players, remainingPending: [] };
+  }
+  const availableSlots = Math.max(0, 8 - players.length);
+  const toAdd = queue.slice(0, availableSlots);
+  const remaining = queue.slice(availableSlots);
+  const mergedPlayers = [...players, ...toAdd].map((p, idx) => ({
+    ...p,
+    seatIndex: idx,
+  }));
+  return { mergedPlayers, remainingPending: remaining };
+}
 
 function buildRoundStartData(
   room: PublicRoomState,
   players: PublicPlayer[],
   hostId: string,
   now: number,
-  notice: string | null = null
+  notice: string | null = null,
+  remainingPending: PublicPlayer[] = room.pendingPlayers ?? []
 ): {
   roomPatch: Partial<PublicRoomState>;
   secretPatch: Partial<SecretRoomState>;
@@ -59,6 +80,7 @@ function buildRoundStartData(
       status: "roleReveal",
       hostId,
       players,
+      pendingPlayers: remainingPending,
       caseNumber: nextCase,
       masterRotationIndex: nextRotation,
       masterId,
@@ -66,20 +88,24 @@ function buildRoundStartData(
       pingedPlayerId: null,
       pingExpiresAt: 0,
       phase1DurationSec: roundDuration,
+      phase1PausedAt: null,
+      phase1PausedRemainingSec: null,
+      phase2BaseDurationSec: 0,
+      phase2ExtendCount: 0,
       phaseStartedAt: 0,
       phase2DurationSec: 0,
       phase2PausedAt: null,
       phase2PausedRemainingSec: null,
+      voteSubmittedIds: [],
+      voteCounts: null,
+      voteTimedOut: false,
+      wordVersion: (room.wordVersion ?? 1) + 1,
       roleReadyIds: initialBotReadyIds,
       readyToVoteIds: [],
       skipUsed: false,
       signals: [],
       lastSignal: null,
-      voteASubmittedIds: [],
-      voteAResult: null,
-      voteBSubmittedIds: [],
-      voteBCounts: null,
-      tieCandidates: null,
+      sealedVerdict: null,
       verdict: null,
       usedWords: nextUsed,
       kickVote: null,
@@ -92,8 +118,8 @@ function buildRoundStartData(
       category: picked.category,
       masterId,
       insiderId,
-      votesA: {},
-      votesB: {},
+      votes: {},
+      pendingVerdict: null,
     },
   };
 }
@@ -102,7 +128,8 @@ function buildLobbyResetData(
   players: PublicPlayer[],
   hostId: string,
   now: number,
-  notice: string | null = null
+  notice: string | null = null,
+  remainingPending: PublicPlayer[] = []
 ): {
   roomPatch: Partial<PublicRoomState>;
   secretPatch: Partial<SecretRoomState>;
@@ -112,24 +139,28 @@ function buildLobbyResetData(
       status: "lobby",
       hostId,
       players,
+      pendingPlayers: remainingPending,
       masterId: null,
       guesserId: null,
       pingedPlayerId: null,
       pingExpiresAt: 0,
+      phase1PausedAt: null,
+      phase1PausedRemainingSec: null,
+      phase2BaseDurationSec: 0,
+      phase2ExtendCount: 0,
       phaseStartedAt: 0,
       phase2DurationSec: 0,
       phase2PausedAt: null,
       phase2PausedRemainingSec: null,
+      voteSubmittedIds: [],
+      voteCounts: null,
+      voteTimedOut: false,
       roleReadyIds: [],
       readyToVoteIds: [],
       skipUsed: false,
       signals: [],
       lastSignal: null,
-      voteASubmittedIds: [],
-      voteAResult: null,
-      voteBSubmittedIds: [],
-      voteBCounts: null,
-      tieCandidates: null,
+      sealedVerdict: null,
       verdict: null,
       kickVote: null,
       systemNotice: notice,
@@ -141,13 +172,13 @@ function buildLobbyResetData(
       category: "",
       masterId: "",
       insiderId: "",
-      votesA: {},
-      votesB: {},
+      votes: {},
+      pendingVerdict: null,
     },
   };
 }
 
-function enterVoteAState(
+function enterVoteState(
   room: PublicRoomState,
   secret: SecretRoomState,
   now: number
@@ -155,158 +186,81 @@ function enterVoteAState(
   roomPatch: Partial<PublicRoomState>;
   secretPatch: Partial<SecretRoomState>;
 } {
-  const botVotesA = buildBotVotesA(room, secret.insiderId);
-  const botSubmittedIds = Object.keys(botVotesA);
+  const botVotes = buildBotVotes(room, secret.masterId, secret.insiderId);
+  const botSubmittedIds = Object.keys(botVotes);
 
   if (botSubmittedIds.length >= room.players.length && room.players.length > 0) {
-    const patch = resolveVoteA(room, { ...secret, votesA: botVotesA });
-    if (patch.status === "voteB") {
-      const enterB = enterVoteBState(room, secret, now);
-      return {
-        roomPatch: {
-          ...patch,
-          ...enterB.roomPatch,
-          phase2PausedAt: null,
-          phase2PausedRemainingSec: null,
-          voteASubmittedIds: botSubmittedIds,
-          updatedAt: now,
-        },
-        secretPatch: {
-          votesA: botVotesA,
-          votesB: enterB.secretVotesB,
-        },
-      };
-    }
+    const sealed = resolveSingleVoteToSealed(room, secret, botVotes);
     return {
       roomPatch: {
-        ...patch,
+        status: "verdictSealed",
         phase2PausedAt: null,
         phase2PausedRemainingSec: null,
-        voteASubmittedIds: botSubmittedIds,
+        voteSubmittedIds: botSubmittedIds,
+        voteCounts: sealed.voteCounts,
+        voteTimedOut: false,
+        sealedVerdict: sealed.sealedVerdict,
+        verdict: null,
         updatedAt: now,
       },
       secretPatch: {
-        votesA: botVotesA,
-        votesB: {},
+        votes: botVotes,
+        pendingVerdict: sealed.pendingVerdict,
       },
     };
   }
 
   return {
     roomPatch: {
-      status: "voteA",
+      status: "vote",
+      phaseStartedAt: now,
       phase2PausedAt: null,
       phase2PausedRemainingSec: null,
-      voteASubmittedIds: botSubmittedIds,
-      voteAResult: null,
-      voteBSubmittedIds: [],
-      voteBCounts: null,
-      tieCandidates: null,
+      voteSubmittedIds: botSubmittedIds,
+      voteCounts: null,
+      voteTimedOut: false,
+      sealedVerdict: null,
+      verdict: null,
       updatedAt: now,
     },
     secretPatch: {
-      votesA: botVotesA,
-      votesB: {},
+      votes: botVotes,
+      pendingVerdict: null,
     },
   };
 }
 
-function enterVoteBState(
+function advanceVoteIfReady(
   room: PublicRoomState,
   secret: SecretRoomState,
-  now: number
+  votes: Record<string, string>,
+  submittedIds: string[],
+  now: number,
+  forceSeal = false
 ): {
   roomPatch: Partial<PublicRoomState>;
-  secretVotesB: Record<string, string>;
+  pendingVerdict?: SecretRoomState["pendingVerdict"];
 } {
-  const botVotesB = buildBotVotesB(room, secret.masterId, secret.insiderId);
-  const botSubmittedIds = Object.keys(botVotesB);
-
-  if (botSubmittedIds.length >= room.players.length && room.players.length > 0) {
-    const patch = resolveVoteB(room, { ...secret, votesB: botVotesB });
+  if (!forceSeal && submittedIds.length < room.players.length) {
     return {
       roomPatch: {
-        ...patch,
-        voteBSubmittedIds: botSubmittedIds,
+        voteSubmittedIds: submittedIds,
         updatedAt: now,
       },
-      secretVotesB: botVotesB,
     };
   }
 
+  const sealed = resolveSingleVoteToSealed(room, secret, votes);
   return {
     roomPatch: {
-      status: "voteB",
-      voteBSubmittedIds: botSubmittedIds,
-      voteBCounts: null,
-      tieCandidates: null,
+      status: "verdictSealed",
+      voteSubmittedIds: submittedIds,
+      voteCounts: sealed.voteCounts,
+      sealedVerdict: sealed.sealedVerdict,
+      verdict: null,
       updatedAt: now,
     },
-    secretVotesB: botVotesB,
-  };
-}
-
-function advanceVoteAIfReady(
-  room: PublicRoomState,
-  secret: SecretRoomState,
-  votesA: Record<string, boolean>,
-  submittedIds: string[],
-  now: number
-): {
-  roomPatch: Partial<PublicRoomState>;
-  secretVotesB?: Record<string, string>;
-} {
-  if (submittedIds.length < room.players.length) {
-    return {
-      roomPatch: {
-        voteASubmittedIds: submittedIds,
-        updatedAt: now,
-      },
-    };
-  }
-
-  const patch = resolveVoteA(room, { ...secret, votesA });
-  if (patch.status === "voteB") {
-    const enterB = enterVoteBState(room, secret, now);
-    return {
-      roomPatch: {
-        ...patch,
-        ...enterB.roomPatch,
-        voteASubmittedIds: submittedIds,
-        updatedAt: now,
-      },
-      secretVotesB: enterB.secretVotesB,
-    };
-  }
-
-  return {
-    roomPatch: {
-      ...patch,
-      voteASubmittedIds: submittedIds,
-      updatedAt: now,
-    },
-  };
-}
-
-function advanceVoteBIfReady(
-  room: PublicRoomState,
-  secret: SecretRoomState,
-  votesB: Record<string, string>,
-  submittedIds: string[],
-  now: number
-): Partial<PublicRoomState> {
-  if (submittedIds.length < room.players.length) {
-    return {
-      voteBSubmittedIds: submittedIds,
-      updatedAt: now,
-    };
-  }
-
-  const patch = resolveVoteB(room, { ...secret, votesB });
-  return {
-    ...patch,
-    voteBSubmittedIds: submittedIds,
-    updatedAt: now,
+    pendingVerdict: sealed.pendingVerdict,
   };
 }
 
@@ -325,11 +279,30 @@ function removePlayersAndReconcile(
     .filter((p) => !removeSet.has(p.id))
     .map((p, idx) => ({ ...p, seatIndex: idx }));
 
+  const remainingPending = (room.pendingPlayers ?? []).filter(
+    (p) => !removeSet.has(p.id)
+  );
+
   const nextTokens: Record<string, string> = {};
   for (const [id, token] of Object.entries(secret.playerTokens)) {
     if (!removeSet.has(id)) {
       nextTokens[id] = token;
     }
+  }
+
+  // If the removed player was only in the next-round waitlist, don't disrupt active game
+  if (remainingPlayers.length === room.players.length) {
+    return {
+      roomPatch: {
+        pendingPlayers: remainingPending,
+        systemNotice: baseNotice,
+        systemNoticeAt: now,
+        updatedAt: now,
+      },
+      secretPatch: {
+        playerTokens: nextTokens,
+      },
+    };
   }
 
   const remainingHumans = remainingPlayers.filter((p) => !p.isBot);
@@ -341,19 +314,24 @@ function removePlayersAndReconcile(
     room.status === "roleReveal" ||
     room.status === "phase1" ||
     room.status === "phase2" ||
-    room.status === "voteA" ||
-    room.status === "voteB";
+    room.status === "vote" ||
+    room.status === "verdictSealed";
 
   if (remainingHumans.length === 0 || (isActiveMatch && remainingPlayers.length < 4)) {
     const resetNotice =
       isActiveMatch && remainingPlayers.length < 4
         ? `${baseNotice} — ผู้เล่นเหลือต่ำกว่า 4 คน กลับสู่ Lobby`
         : baseNotice;
-    const reset = buildLobbyResetData(
+    const { mergedPlayers, remainingPending: nextPending } = mergePendingPlayers(
       remainingPlayers,
+      remainingPending
+    );
+    const reset = buildLobbyResetData(
+      mergedPlayers,
       nextHostId,
       now,
-      resetNotice
+      resetNotice,
+      nextPending
     );
     return {
       roomPatch: reset.roomPatch,
@@ -364,20 +342,25 @@ function removePlayersAndReconcile(
     };
   }
 
-  const kickedImportantRole =
+  const removedImportantRole =
     isActiveMatch &&
     (removeSet.has(secret.masterId) ||
       removeSet.has(secret.insiderId) ||
       (room.guesserId !== null && removeSet.has(room.guesserId)));
 
-  if (kickedImportantRole) {
+  if (removedImportantRole) {
     const nextCase = room.caseNumber + 1;
+    const { mergedPlayers, remainingPending: nextPending } = mergePendingPlayers(
+      remainingPlayers,
+      remainingPending
+    );
     const restarted = buildRoundStartData(
       room,
-      remainingPlayers,
+      mergedPlayers,
       nextHostId,
       now,
-      `${baseNotice} (ถือบทบาทสำคัญ) — เริ่มเกมรอบใหม่ #${String(nextCase).padStart(3, "0")}!`
+      `${baseNotice} (ถือบทบาทสำคัญ) — เริ่มเกมรอบใหม่ #${String(nextCase).padStart(3, "0")}!`,
+      nextPending
     );
     return {
       roomPatch: restarted.roomPatch,
@@ -388,16 +371,10 @@ function removePlayersAndReconcile(
     };
   }
 
-  // Non-critical player removed or non-active phase
-  const cleanedVotesA: Record<string, boolean> = {};
-  for (const [id, v] of Object.entries(secret.votesA)) {
-    if (!removeSet.has(id)) cleanedVotesA[id] = v;
-  }
-
-  const cleanedVotesB: Record<string, string> = {};
-  for (const [id, targetId] of Object.entries(secret.votesB)) {
+  const cleanedVotes: Record<string, string> = {};
+  for (const [id, targetId] of Object.entries(secret.votes ?? {})) {
     if (!removeSet.has(id) && !removeSet.has(targetId)) {
-      cleanedVotesB[id] = targetId;
+      cleanedVotes[id] = targetId;
     }
   }
 
@@ -407,11 +384,8 @@ function removePlayersAndReconcile(
   const nextReadyToVoteIds = (room.readyToVoteIds ?? []).filter(
     (id) => !removeSet.has(id)
   );
-  const nextVoteASubmittedIds = room.voteASubmittedIds.filter(
-    (id) => !removeSet.has(id)
-  );
-  const nextVoteBSubmittedIds = room.voteBSubmittedIds.filter(
-    (id) => !removeSet.has(id) && cleanedVotesB[id] !== undefined
+  const nextVoteSubmittedIds = room.voteSubmittedIds.filter(
+    (id) => !removeSet.has(id) && cleanedVotes[id] !== undefined
   );
 
   const pingReset =
@@ -424,18 +398,17 @@ function removePlayersAndReconcile(
     hostId: nextHostId,
     players: remainingPlayers,
     readyToVoteIds: nextReadyToVoteIds,
-    voteASubmittedIds: nextVoteASubmittedIds,
-    voteBSubmittedIds: nextVoteBSubmittedIds,
+    voteSubmittedIds: nextVoteSubmittedIds,
   };
   const workingSecret: SecretRoomState = {
     ...secret,
     playerTokens: nextTokens,
-    votesA: cleanedVotesA,
-    votesB: cleanedVotesB,
+    votes: cleanedVotes,
   };
 
   let extraRoomPatch: Partial<PublicRoomState> = {};
-  let extraVotesB: Record<string, string> | undefined;
+  let extraPendingVerdict: SecretRoomState["pendingVerdict"] | undefined =
+    secret.pendingVerdict;
 
   if (room.status === "roleReveal") {
     if (nextRoleReadyIds.length >= remainingPlayers.length) {
@@ -444,50 +417,29 @@ function removePlayersAndReconcile(
         phaseStartedAt: now,
       };
     }
-  } else if (room.status === "voteA") {
-    const res = advanceVoteAIfReady(
+  } else if (room.status === "vote") {
+    const res = advanceVoteIfReady(
       workingRoom,
       workingSecret,
-      cleanedVotesA,
-      nextVoteASubmittedIds,
-      now
+      cleanedVotes,
+      nextVoteSubmittedIds,
+      now,
+      Boolean(room.voteTimedOut && nextVoteSubmittedIds.length >= 1)
     );
     extraRoomPatch = res.roomPatch;
-    extraVotesB = res.secretVotesB;
-  } else if (room.status === "voteB") {
-    if (room.tieCandidates) {
-      const nextTie = room.tieCandidates.filter((id) => !removeSet.has(id));
-      if (nextTie.length === 1) {
-        extraRoomPatch = finalizeAccusation(
-          workingRoom,
-          workingSecret,
-          nextTie[0],
-          room.voteBCounts ?? {}
-        );
-      } else if (nextTie.length === 0) {
-        extraRoomPatch = resolveVoteB(workingRoom, workingSecret);
-      } else {
-        extraRoomPatch = { tieCandidates: nextTie };
-      }
-    } else {
-      extraRoomPatch = advanceVoteBIfReady(
-        workingRoom,
-        workingSecret,
-        cleanedVotesB,
-        nextVoteBSubmittedIds,
-        now
-      );
+    if (res.pendingVerdict !== undefined) {
+      extraPendingVerdict = res.pendingVerdict;
     }
   }
 
   return {
     roomPatch: {
       players: remainingPlayers,
+      pendingPlayers: remainingPending,
       hostId: nextHostId,
       roleReadyIds: nextRoleReadyIds,
       readyToVoteIds: nextReadyToVoteIds,
-      voteASubmittedIds: nextVoteASubmittedIds,
-      voteBSubmittedIds: nextVoteBSubmittedIds,
+      voteSubmittedIds: nextVoteSubmittedIds,
       ...pingReset,
       ...extraRoomPatch,
       kickVote: null,
@@ -497,8 +449,8 @@ function removePlayersAndReconcile(
     },
     secretPatch: {
       playerTokens: nextTokens,
-      votesA: cleanedVotesA,
-      votesB: extraVotesB ?? cleanedVotesB,
+      votes: cleanedVotes,
+      pendingVerdict: extraPendingVerdict ?? null,
     },
   };
 }
@@ -550,7 +502,9 @@ export async function POST(req: Request) {
               payload: { error: "เฉพาะ Host ใน Lobby เท่านั้นที่เพิ่มบอทได้" },
             };
           }
-          if (room.players.length >= 8) {
+          const totalSeats =
+            room.players.length + (room.pendingPlayers?.length ?? 0);
+          if (totalSeats >= 8) {
             return {
               status: 409,
               payload: { error: "โต๊ะเต็มแล้ว (สูงสุด 8 ที่นั่ง)" },
@@ -597,6 +551,60 @@ export async function POST(req: Request) {
           tx.update(roomRef, {
             players: nextPlayers,
             ...clearTargetVote,
+            updatedAt: now,
+          });
+          return { status: 200, payload: { ok: true } };
+        }
+
+        case "move_seat": {
+          if (room.status !== "lobby" || playerId !== room.hostId) {
+            return {
+              status: 403,
+              payload: { error: "เฉพาะ Host ใน Lobby เท่านั้นที่สลับที่นั่งได้" },
+            };
+          }
+          const targetId = String(body?.targetId ?? "");
+          const direction = Number(body?.direction);
+          const idx = room.players.findIndex((p) => p.id === targetId);
+          const swapIdx = idx + (direction < 0 ? -1 : 1);
+          if (idx < 0 || swapIdx < 0 || swapIdx >= room.players.length) {
+            return { status: 200, payload: { ok: true } };
+          }
+          const copy = [...room.players];
+          const temp = copy[idx];
+          copy[idx] = copy[swapIdx];
+          copy[swapIdx] = temp;
+          const reindexed = copy.map((p, i) => ({ ...p, seatIndex: i }));
+          tx.update(roomRef, {
+            players: reindexed,
+            ...expiredKickClear,
+            updatedAt: now,
+          });
+          return { status: 200, payload: { ok: true } };
+        }
+
+        case "transfer_host": {
+          if (playerId !== room.hostId) {
+            return {
+              status: 403,
+              payload: { error: "เฉพาะ Host เท่านั้นที่โอนสิทธิ์ได้" },
+            };
+          }
+          const targetId = String(body?.targetId ?? "");
+          const target = room.players.find(
+            (p) => p.id === targetId && !p.isBot && p.id !== room.hostId
+          );
+          if (!target) {
+            return {
+              status: 400,
+              payload: { error: "เลือกผู้เล่นคนจริงที่จะรับสิทธิ์ Host" },
+            };
+          }
+          tx.update(roomRef, {
+            hostId: target.id,
+            systemNotice: `👑 โอนสิทธิ์ Host ให้ ${target.name} แล้ว`,
+            systemNoticeAt: now,
+            ...expiredKickClear,
             updatedAt: now,
           });
           return { status: 200, payload: { ok: true } };
@@ -745,13 +753,9 @@ export async function POST(req: Request) {
         }
 
         case "leave_room": {
-          if (room.status !== "lobby") {
-            return {
-              status: 409,
-              payload: { error: "ออกจากห้องได้เฉพาะตอนอยู่ใน Lobby เท่านั้น" },
-            };
-          }
-          const sender = room.players.find((p) => p.id === playerId);
+          const sender =
+            room.players.find((p) => p.id === playerId) ??
+            (room.pendingPlayers ?? []).find((p) => p.id === playerId);
           if (!sender) {
             return { status: 200, payload: { ok: true } };
           }
@@ -799,10 +803,31 @@ export async function POST(req: Request) {
           };
           if (body?.phase1DurationSec !== undefined) {
             const dur = Number(body.phase1DurationSec);
-            if (dur !== 180 && dur !== 300) {
-              return { status: 400, payload: { error: "เวลาไม่ถูกต้อง" } };
+            if (![180, 300, 420].includes(dur)) {
+              return { status: 400, payload: { error: "เวลา Phase 1 ไม่ถูกต้อง" } };
             }
             patch.phase1DurationSec = dur;
+          }
+          if (body?.phase2Mode !== undefined) {
+            const p2Mode = body.phase2Mode as Phase2Mode;
+            if (p2Mode !== "fixed" && p2Mode !== "elapsed") {
+              return { status: 400, payload: { error: "โหมดเวลา Phase 2 ไม่ถูกต้อง" } };
+            }
+            patch.phase2Mode = p2Mode;
+          }
+          if (body?.phase2ConfigSec !== undefined) {
+            const p2Dur = Number(body.phase2ConfigSec);
+            if (![60, 120, 180].includes(p2Dur)) {
+              return { status: 400, payload: { error: "เวลาเจรจาไม่ถูกต้อง" } };
+            }
+            patch.phase2ConfigSec = p2Dur;
+          }
+          if (body?.voteDurationSec !== undefined) {
+            const vDur = Number(body.voteDurationSec);
+            if (![45, 60, 90].includes(vDur)) {
+              return { status: 400, payload: { error: "เวลาโหวตไม่ถูกต้อง" } };
+            }
+            patch.voteDurationSec = vDur;
           }
           if (body?.masterMode !== undefined) {
             const mode = body.masterMode as MasterMode;
@@ -820,16 +845,23 @@ export async function POST(req: Request) {
 
         case "start_round": {
           const canStart =
-            (room.status === "lobby" && playerId === room.hostId) ||
-            room.status === "verdict" ||
-            room.status === "timeout";
+            (room.status === "lobby" ||
+              room.status === "verdict" ||
+              room.status === "timeout") &&
+            playerId === room.hostId;
           if (!canStart) {
             return {
-              status: 409,
-              payload: { error: "ไม่สามารถเริ่มรอบใหม่ในตอนนี้ได้" },
+              status: 403,
+              payload: {
+                error: "เฉพาะ Host เท่านั้นที่เริ่มรอบถัดไปได้",
+              },
             };
           }
-          if (room.players.length < 4) {
+          const { mergedPlayers, remainingPending } = mergePendingPlayers(
+            room.players,
+            room.pendingPlayers
+          );
+          if (mergedPlayers.length < 4) {
             return {
               status: 400,
               payload: { error: "ต้องมีผู้เล่นอย่างน้อย 4 คนจึงจะเริ่มเกมได้" },
@@ -838,9 +870,11 @@ export async function POST(req: Request) {
 
           const started = buildRoundStartData(
             room,
-            room.players,
+            mergedPlayers,
             room.hostId,
-            now
+            now,
+            null,
+            remainingPending
           );
           tx.update(roomRef, started.roomPatch);
           tx.update(secretRef, started.secretPatch);
@@ -880,7 +914,10 @@ export async function POST(req: Request) {
         }
 
         case "skip_word": {
-          if (room.status !== "phase1" || playerId !== secret.masterId) {
+          if (
+            (room.status !== "phase1" && room.status !== "roleReveal") ||
+            playerId !== secret.masterId
+          ) {
             return { status: 403, payload: { error: "เฉพาะ Master เท่านั้น" } };
           }
           if (room.skipUsed || room.signals.length > 0) {
@@ -894,8 +931,11 @@ export async function POST(req: Request) {
 
           tx.update(roomRef, {
             skipUsed: true,
-            phaseStartedAt: now,
+            wordVersion: (room.wordVersion ?? 1) + 1,
+            ...(room.status === "phase1" ? { phaseStartedAt: now } : {}),
             usedWords: nextUsed,
+            systemNotice: "↻ Master เปลี่ยนคำลับใหม่แล้ว (Insider แง้มดูคำใหม่ด้วย!)",
+            systemNoticeAt: now,
             ...expiredKickClear,
             updatedAt: now,
           });
@@ -903,6 +943,35 @@ export async function POST(req: Request) {
             word: picked.word,
             category: picked.category,
           });
+          return { status: 200, payload: { ok: true } };
+        }
+
+        case "set_phase1_pause": {
+          if (room.status !== "phase1" || playerId !== secret.masterId) {
+            return { status: 403, payload: { error: "เฉพาะ Master เท่านั้น" } };
+          }
+          const paused = Boolean(body?.paused);
+          if (paused && room.phase1PausedAt == null) {
+            const rem = computePhaseRemaining(room, now);
+            tx.update(roomRef, {
+              phase1PausedAt: now,
+              phase1PausedRemainingSec: rem,
+              ...expiredKickClear,
+              updatedAt: now,
+            });
+          } else if (!paused && room.phase1PausedAt != null) {
+            const rem = Math.max(
+              0,
+              room.phase1PausedRemainingSec ?? room.phase1DurationSec
+            );
+            tx.update(roomRef, {
+              phaseStartedAt: now - (room.phase1DurationSec - rem) * 1000,
+              phase1PausedAt: null,
+              phase1PausedRemainingSec: null,
+              ...expiredKickClear,
+              updatedAt: now,
+            });
+          }
           return { status: 200, payload: { ok: true } };
         }
 
@@ -916,7 +985,7 @@ export async function POST(req: Request) {
           }
 
           const rem = computePhaseRemaining(room, now);
-          if (rem <= 0) {
+          if (rem <= 0 && room.phase1PausedAt == null) {
             const mins = Math.round(
               (room.phase1DurationSec || PHASE1_DURATION_SEC) / 60
             );
@@ -935,6 +1004,7 @@ export async function POST(req: Request) {
                   secret.insiderId
                 ),
               },
+              scoreboard: incrementScoreboard(room.scoreboard, "none"),
               ...expiredKickClear,
               updatedAt: now,
             });
@@ -949,6 +1019,23 @@ export async function POST(req: Request) {
           tx.update(roomRef, {
             signals: [...room.signals, entry],
             lastSignal: entry,
+            ...expiredKickClear,
+            updatedAt: now,
+          });
+          return { status: 200, payload: { ok: true } };
+        }
+
+        case "undo_stamp": {
+          if (room.status !== "phase1" || playerId !== secret.masterId) {
+            return { status: 403, payload: { error: "เฉพาะ Master เท่านั้น" } };
+          }
+          if (room.signals.length === 0) {
+            return { status: 200, payload: { ok: true } };
+          }
+          const nextSignals = room.signals.slice(0, -1);
+          tx.update(roomRef, {
+            signals: nextSignals,
+            lastSignal: nextSignals[nextSignals.length - 1] ?? null,
             ...expiredKickClear,
             updatedAt: now,
           });
@@ -983,14 +1070,20 @@ export async function POST(req: Request) {
             return { status: 400, payload: { error: "ผู้ทายถูกไม่ถูกต้อง" } };
           }
 
+          const rem = computePhaseRemaining(room, now);
           const elapsedSec = Math.max(
             10,
             Math.min(
               room.phase1DurationSec,
-              Math.round((now - room.phaseStartedAt) / 1000)
+              Math.round(room.phase1DurationSec - rem)
             )
           );
-          const rem = computePhaseRemaining(room, now);
+          const p2Mode: Phase2Mode = room.phase2Mode ?? "fixed";
+          const phase2Dur =
+            p2Mode === "elapsed"
+              ? elapsedSec
+              : room.phase2ConfigSec ?? PHASE2_DEFAULT_SEC;
+
           const entry = {
             num: room.signals.length + 1,
             answer: "yes" as AnswerType,
@@ -1000,7 +1093,11 @@ export async function POST(req: Request) {
           tx.update(roomRef, {
             status: "phase2",
             guesserId,
-            phase2DurationSec: elapsedSec,
+            phase1PausedAt: null,
+            phase1PausedRemainingSec: null,
+            phase2DurationSec: phase2Dur,
+            phase2BaseDurationSec: phase2Dur,
+            phase2ExtendCount: 0,
             phaseStartedAt: now,
             phase2PausedAt: null,
             phase2PausedRemainingSec: null,
@@ -1015,12 +1112,12 @@ export async function POST(req: Request) {
 
         case "toggle_phase2_pause": {
           if (room.status !== "phase2") {
-            return { status: 409, payload: { error: "ไม่อยู่ในช่วง Phase II" } };
+            return { status: 409, payload: { error: "ไม่อยู่ในช่วงเจรจา" } };
           }
-          if (playerId !== secret.masterId && playerId !== room.hostId) {
+          if (playerId !== secret.masterId) {
             return {
               status: 403,
-              payload: { error: "เฉพาะ Master หรือ Host เท่านั้น" },
+              payload: { error: "เฉพาะ Master เท่านั้น" },
             };
           }
           if (room.phase2PausedAt != null) {
@@ -1047,9 +1144,70 @@ export async function POST(req: Request) {
           return { status: 200, payload: { ok: true } };
         }
 
+        case "extend_phase2": {
+          if (room.status !== "phase2") {
+            return { status: 409, payload: { error: "ไม่อยู่ในช่วงเจรจา" } };
+          }
+          if (playerId !== secret.masterId) {
+            return {
+              status: 403,
+              payload: { error: "เฉพาะ Master เท่านั้นที่เพิ่มเวลาเจรจาได้" },
+            };
+          }
+          const addSec = Number(body?.seconds ?? 60);
+          if (addSec !== 30 && addSec !== 60) {
+            return { status: 400, payload: { error: "เพิ่มเวลาได้ครั้งละ 30 หรือ 60 วินาที" } };
+          }
+          const rem = computePhaseRemaining(room, now);
+          const nextCount = (room.phase2ExtendCount ?? 0) + 1;
+          const prevBase = room.phase2BaseDurationSec ?? room.phase2DurationSec;
+
+          if (room.phase2PausedAt != null) {
+            const newRem = rem + addSec;
+            const newDur = Math.max(room.phase2DurationSec + addSec, newRem);
+            tx.update(roomRef, {
+              phase2PausedRemainingSec: newRem,
+              phase2DurationSec: newDur,
+              phase2BaseDurationSec: Math.max(prevBase, newDur),
+              phase2ExtendCount: nextCount,
+              systemNotice: `⏳ Master ต่อเวลาเจรจา +${addSec} วินาที (ครั้งที่ ${nextCount})`,
+              systemNoticeAt: now,
+              ...expiredKickClear,
+              updatedAt: now,
+            });
+          } else if (rem <= 0) {
+            // Timer already hit 00:00 — restart countdown cleanly with the granted extra time
+            tx.update(roomRef, {
+              phaseStartedAt: now,
+              phase2DurationSec: addSec,
+              phase2BaseDurationSec: Math.max(prevBase, addSec),
+              phase2ExtendCount: nextCount,
+              systemNotice: `⏳ หมดเวลาแล้ว แต่ Master ขอต่อเวลาเจรจาอีก +${addSec} วินาที!`,
+              systemNoticeAt: now,
+              ...expiredKickClear,
+              updatedAt: now,
+            });
+          } else {
+            const newDur = room.phase2DurationSec + addSec;
+            tx.update(roomRef, {
+              phase2DurationSec: newDur,
+              phase2BaseDurationSec: Math.max(prevBase, newDur),
+              phase2ExtendCount: nextCount,
+              systemNotice: `⏳ Master เพิ่มเวลาเจรจา +${addSec} วินาที (ครั้งที่ ${nextCount})`,
+              systemNoticeAt: now,
+              ...expiredKickClear,
+              updatedAt: now,
+            });
+          }
+          return { status: 200, payload: { ok: true } };
+        }
+
         case "toggle_ready_vote": {
           if (room.status !== "phase2") {
-            return { status: 409, payload: { error: "ไม่อยู่ในช่วง Phase II" } };
+            return { status: 409, payload: { error: "ไม่อยู่ในช่วงเจรจา" } };
+          }
+          if (playerId === secret.masterId) {
+            return { status: 200, payload: { ok: true } };
           }
           const currentReady = room.readyToVoteIds ?? [];
           const nextReady = currentReady.includes(playerId)
@@ -1066,6 +1224,9 @@ export async function POST(req: Request) {
         case "timeout_phase1": {
           if (room.status !== "phase1") {
             return { status: 200, payload: { ok: true } };
+          }
+          if (room.phase1PausedAt != null) {
+            return { status: 409, payload: { error: "กำลังพักเวลาเลือกผู้ทายถูก" } };
           }
           const rem = computePhaseRemaining(room, now);
           if (rem > 0) {
@@ -1089,6 +1250,7 @@ export async function POST(req: Request) {
                 secret.insiderId
               ),
             },
+            scoreboard: incrementScoreboard(room.scoreboard, "none"),
             ...expiredKickClear,
             updatedAt: now,
           });
@@ -1099,45 +1261,50 @@ export async function POST(req: Request) {
           if (room.status !== "phase2") {
             return { status: 200, payload: { ok: true } };
           }
-          const rem =
-            room.phase2PausedAt != null && room.phase2PausedRemainingSec != null
-              ? room.phase2PausedRemainingSec
-              : computePhaseRemaining(room, now);
-          const isLeader =
-            playerId === secret.masterId || playerId === room.hostId;
-          if (rem > 0 && !isLeader) {
+          if (playerId !== secret.masterId) {
             return {
               status: 403,
-              payload: { error: "รอเวลาหมด หรือให้ Master กดข้ามไปโหวต" },
+              payload: {
+                error: "เฉพาะ Master เท่านั้นที่ยืนยันเข้าสู่ Phase Vote ได้",
+              },
             };
           }
-          const enterA = enterVoteAState(room, secret, now);
+          const enterV = enterVoteState(room, secret, now);
           tx.update(roomRef, {
-            ...enterA.roomPatch,
+            ...enterV.roomPatch,
             ...expiredKickClear,
           });
-          tx.update(secretRef, enterA.secretPatch);
+          tx.update(secretRef, enterV.secretPatch);
           return { status: 200, payload: { ok: true } };
         }
 
-        case "vote_a": {
-          if (room.status !== "voteA") {
+        case "cast_vote": {
+          if (room.status !== "vote") {
             return {
               status: 409,
-              payload: { error: "ไม่อยู่ในช่วงโหวตขั้นที่ 1" },
+              payload: { error: "ไม่อยู่ในช่วงโหวต" },
             };
           }
-          if (room.voteASubmittedIds.includes(playerId)) {
+          if (room.voteSubmittedIds.includes(playerId)) {
             return { status: 200, payload: { ok: true } };
           }
-          const suspect = Boolean(body?.suspect);
-          const nextVotesA = { ...secret.votesA, [playerId]: suspect };
-          const nextSubmitted = [...room.voteASubmittedIds, playerId];
+          const targetId = String(body?.targetId ?? "");
+          const validTarget = room.players.some(
+            (p) =>
+              p.id === targetId &&
+              p.id !== playerId &&
+              p.id !== secret.masterId
+          );
+          if (!validTarget) {
+            return { status: 400, payload: { error: "เป้าหมายโหวตไม่ถูกต้อง" } };
+          }
 
-          const res = advanceVoteAIfReady(
+          const nextVotes = { ...(secret.votes ?? {}), [playerId]: targetId };
+          const nextSubmitted = [...room.voteSubmittedIds, playerId];
+          const res = advanceVoteIfReady(
             room,
             secret,
-            nextVotesA,
+            nextVotes,
             nextSubmitted,
             now
           );
@@ -1147,84 +1314,88 @@ export async function POST(req: Request) {
             ...expiredKickClear,
           });
           tx.update(secretRef, {
-            [`votesA.${playerId}`]: suspect,
-            ...(res.secretVotesB ? { votesB: res.secretVotesB } : {}),
+            [`votes.${playerId}`]: targetId,
+            ...(res.pendingVerdict !== undefined
+              ? { pendingVerdict: res.pendingVerdict }
+              : {}),
           });
           return { status: 200, payload: { ok: true } };
         }
 
-        case "vote_b": {
-          if (room.status !== "voteB" || room.tieCandidates) {
-            return {
-              status: 409,
-              payload: { error: "ไม่อยู่ในช่วงโหวตขั้นที่ 2" },
-            };
-          }
-          if (room.voteBSubmittedIds.includes(playerId)) {
+        case "timeout_vote": {
+          if (room.status !== "vote") {
             return { status: 200, payload: { ok: true } };
           }
-          const targetId = String(body?.targetId ?? "");
-          const validTarget = room.players.some(
-            (p) =>
-              p.id === targetId &&
-              p.id !== playerId &&
-              p.id !== secret.masterId &&
-              p.id !== room.guesserId
-          );
-          if (!validTarget) {
-            return { status: 400, payload: { error: "เป้าหมายโหวตไม่ถูกต้อง" } };
+          const rem = computePhaseRemaining(room, now);
+          if (rem > 0) {
+            return { status: 409, payload: { error: "ยังไม่หมดเวลาโหวต" } };
           }
 
-          const nextVotesB = { ...secret.votesB, [playerId]: targetId };
-          const nextSubmitted = [...room.voteBSubmittedIds, playerId];
-          const patch = advanceVoteBIfReady(
-            room,
-            secret,
-            nextVotesB,
-            nextSubmitted,
-            now
-          );
-
-          tx.update(roomRef, {
-            ...patch,
-            ...expiredKickClear,
-          });
-          tx.update(secretRef, {
-            [`votesB.${playerId}`]: targetId,
-          });
+          if (room.voteSubmittedIds.length >= 1) {
+            const res = advanceVoteIfReady(
+              room,
+              secret,
+              secret.votes ?? {},
+              room.voteSubmittedIds,
+              now,
+              true
+            );
+            tx.update(roomRef, {
+              ...res.roomPatch,
+              voteTimedOut: true,
+              systemNotice: "⏰ หมดเวลาโหวตแล้ว! ปิดรับคะแนนและสรุปผลโหวต",
+              systemNoticeAt: now,
+              ...expiredKickClear,
+            });
+            if (res.pendingVerdict !== undefined) {
+              tx.update(secretRef, { pendingVerdict: res.pendingVerdict });
+            }
+          } else if (!room.voteTimedOut) {
+            tx.update(roomRef, {
+              voteTimedOut: true,
+              systemNotice:
+                "⏰ เวลาโหวตสิ้นสุดแล้ว! กรุณาเลือกผู้ต้องสงสัยอย่างน้อย 1 เสียงเพื่อสรุปผล",
+              systemNoticeAt: now,
+              ...expiredKickClear,
+              updatedAt: now,
+            });
+          }
           return { status: 200, payload: { ok: true } };
         }
 
-        case "tie_break": {
-          if (
-            room.status !== "voteB" ||
-            !room.tieCandidates ||
-            playerId !== room.guesserId
-          ) {
+        case "reveal_verdict": {
+          if (room.status === "verdict") {
+            return { status: 200, payload: { ok: true } };
+          }
+          if (room.status !== "verdictSealed") {
+            return {
+              status: 409,
+              payload: { error: "ยังไม่ถึงขั้นตอนเปิดการ์ดเฉลย" },
+            };
+          }
+          if (playerId !== secret.masterId) {
             return {
               status: 403,
-              payload: {
-                error: "เฉพาะผู้ทายคำถูกเท่านั้นที่ตัดสินคะแนนเสมอได้",
-              },
+              payload: { error: "เฉพาะ Master เท่านั้นที่อนุญาตเปิดการ์ดเฉลยได้" },
             };
           }
-          const targetId = String(body?.targetId ?? "");
-          if (!room.tieCandidates.includes(targetId)) {
-            return {
-              status: 400,
-              payload: { error: "รายชื่อไม่ตรงกับผู้คะแนนเท่ากัน" },
-            };
+          if (!room.sealedVerdict || !secret.pendingVerdict) {
+            return { status: 500, payload: { error: "ไม่พบข้อมูลผลตัดสิน" } };
           }
-          const patch = finalizeAccusation(
-            room,
-            secret,
-            targetId,
-            room.voteBCounts ?? {}
+
+          const verdict = materializeVerdict(
+            room.sealedVerdict,
+            secret.pendingVerdict
           );
           tx.update(roomRef, {
-            ...patch,
+            status: "verdict",
+            verdict,
+            scoreboard: incrementScoreboard(room.scoreboard, verdict.winners),
             ...expiredKickClear,
             updatedAt: now,
+          });
+          tx.update(secretRef, {
+            pendingVerdict: null,
           });
           return { status: 200, payload: { ok: true } };
         }
@@ -1239,7 +1410,17 @@ export async function POST(req: Request) {
               payload: { error: "เฉพาะ Host เมื่อจบเกมแล้วเท่านั้น" },
             };
           }
-          const reset = buildLobbyResetData(room.players, room.hostId, now, null);
+          const { mergedPlayers, remainingPending } = mergePendingPlayers(
+            room.players,
+            room.pendingPlayers
+          );
+          const reset = buildLobbyResetData(
+            mergedPlayers,
+            room.hostId,
+            now,
+            null,
+            remainingPending
+          );
           tx.update(roomRef, reset.roomPatch);
           tx.update(secretRef, reset.secretPatch);
           return { status: 200, payload: { ok: true } };

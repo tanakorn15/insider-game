@@ -11,7 +11,12 @@ import {
 import { playTactileSound, vibrate } from "@/lib/sound";
 import { LandscapeGuard } from "@/components/LandscapeGuard";
 import { RulesModal } from "@/components/RulesModal";
-import type { DeckId, MasterMode, PublicRoomState } from "@/lib/types";
+import type {
+  DeckId,
+  MasterMode,
+  Phase2Mode,
+  PublicRoomState,
+} from "@/lib/types";
 
 interface LobbyTabletopProps {
   room: PublicRoomState;
@@ -20,9 +25,13 @@ interface LobbyTabletopProps {
   isHost: boolean;
   busyAction: boolean;
   soundEnabled: boolean;
+  hapticsEnabled?: boolean;
+  tableAudioOnly?: boolean;
   trainingEnabled: boolean;
   error: string | null;
   onToggleSound: () => void;
+  onToggleHaptics?: () => void;
+  onToggleTableAudio?: () => void;
   onToggleTraining: () => void;
   onAction: (action: string, extra?: Record<string, unknown>) => void;
   onLeaveLobby: () => void;
@@ -78,9 +87,13 @@ export function LobbyTabletop({
   isHost,
   busyAction,
   soundEnabled,
+  hapticsEnabled = true,
+  tableAudioOnly = false,
   trainingEnabled,
   error,
   onToggleSound,
+  onToggleHaptics,
+  onToggleTableAudio,
   onToggleTraining,
   onAction,
   onLeaveLobby,
@@ -128,12 +141,33 @@ export function LobbyTabletop({
     };
   }, []);
 
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      if (rulesOpen) setRulesOpen(false);
+      else if (shareModalOpen) setShareModalOpen(false);
+      else if (lobbyMenuOpen) setLobbyMenuOpen(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [rulesOpen, shareModalOpen, lobbyMenuOpen]);
+
   const timerSec = room.phase1DurationSec || 300;
+  const phase2Mode: Phase2Mode = room.phase2Mode ?? "fixed";
+  const phase2ConfigSec = room.phase2ConfigSec ?? 120;
+  const voteDurationSec = room.voteDurationSec ?? 60;
   const masterMode: MasterMode = room.masterMode ?? "rotate";
   const slots = Array.from({ length: 8 }, (_, idx) => room.players[idx] ?? null);
   const playerCount = room.players.length;
+  const pendingCount = room.pendingPlayers?.length ?? 0;
   const isReady = playerCount >= 4;
   const needed = Math.max(0, 4 - playerCount);
+
+  const humanPlayers = room.players.filter((p) => !p.isBot);
+  const nextMasterPreview =
+    masterMode === "rotate" && humanPlayers.length > 0
+      ? humanPlayers[0]
+      : null;
 
   const selectedDeckMeta =
     LOBBY_DECKS.find((d) => d.id === room.deck) ?? LOBBY_DECKS[0];
@@ -169,7 +203,7 @@ export function LobbyTabletop({
       navigator.clipboard.writeText(url).catch(() => {});
     }
     playTactileSound("stamp", soundEnabled);
-    vibrate(15);
+    vibrate(15, hapticsEnabled);
     if (fromModal) {
       setModalCopied(true);
       if (modalCopyTimerRef.current) clearTimeout(modalCopyTimerRef.current);
@@ -201,28 +235,45 @@ export function LobbyTabletop({
   function handleSelectDeck(deckId: DeckId) {
     if (!isHost || busyAction) return;
     playTactileSound("card", soundEnabled);
-    vibrate(10);
+    vibrate(10, hapticsEnabled);
     onAction("set_deck", { deck: deckId });
   }
 
-  function handleSelectTimer(sec: 300 | 180) {
+  function handleSelectTimer(sec: 180 | 300 | 420) {
     if (!isHost || busyAction || timerSec === sec) return;
     playTactileSound("rustle", soundEnabled);
-    vibrate(10);
+    vibrate(10, hapticsEnabled);
     onAction("set_settings", { phase1DurationSec: sec });
+  }
+
+  function handleSelectPhase2(mode: Phase2Mode, sec?: 120 | 180) {
+    if (!isHost || busyAction) return;
+    playTactileSound("rustle", soundEnabled);
+    vibrate(10, hapticsEnabled);
+    onAction("set_settings", {
+      phase2Mode: mode,
+      ...(sec ? { phase2ConfigSec: sec } : {}),
+    });
+  }
+
+  function handleSelectVoteTimer(sec: 45 | 60 | 90) {
+    if (!isHost || busyAction || voteDurationSec === sec) return;
+    playTactileSound("rustle", soundEnabled);
+    vibrate(10, hapticsEnabled);
+    onAction("set_settings", { voteDurationSec: sec });
   }
 
   function handleSelectMasterMode(mode: MasterMode) {
     if (!isHost || busyAction || masterMode === mode) return;
     playTactileSound("rustle", soundEnabled);
-    vibrate(10);
+    vibrate(10, hapticsEnabled);
     onAction("set_settings", { masterMode: mode });
   }
 
   function handleStartRound() {
     if (!isHost || !isReady || busyAction) return;
     playTactileSound("shuffle", soundEnabled);
-    vibrate(20);
+    vibrate(20, hapticsEnabled);
     onAction("start_round");
   }
 
@@ -232,7 +283,7 @@ export function LobbyTabletop({
         <button
           type="button"
           disabled
-          className={`w-full min-h-[54px] rounded-xl px-4 py-2.5 flex flex-col items-center justify-center font-heading bg-[#2C1418] text-ivory/55 border border-dashed border-brass/30 cursor-not-allowed`}
+          className="w-full min-h-[54px] rounded-xl px-4 py-2.5 flex flex-col items-center justify-center font-heading bg-[#2C1418] text-ivory/55 border border-dashed border-brass/30 cursor-not-allowed"
         >
           <span className={isMobile ? "text-sm font-bold" : "text-base font-bold"}>
             รอ Host กดแจกไพ่บทบาท &amp; เริ่มเกม...
@@ -257,7 +308,7 @@ export function LobbyTabletop({
             : "bg-[#2C1418] text-ivory/50 border border-dashed border-brass/30 cursor-not-allowed"
         }`}
       >
-        <span className={isMobile ? "text-base font-bold" : "text-base font-bold"}>
+        <span className="text-base font-bold">
           {busyAction
             ? "กำลังแจกไพ่บทบาท..."
             : isReady
@@ -276,7 +327,7 @@ export function LobbyTabletop({
   return (
     <div className="relative w-full min-h-[100dvh] desk:h-[100dvh] desk:overflow-hidden table-felt text-ivory font-body flex flex-col">
       <div className="w-full flex-1 max-w-7xl mx-auto px-3.5 desk:px-6 pt-safe flex flex-col gap-3.5 min-h-0">
-        {/* TOP HEADER (CLEAN SINGLE-ROW TABLETOP BAR) */}
+        {/* TOP HEADER */}
         <header className="flex items-center justify-between gap-2 pb-2 border-b border-brass/25 shrink-0">
           <div className="flex items-center gap-2 min-w-0">
             <button
@@ -362,7 +413,7 @@ export function LobbyTabletop({
                 setLobbyMenuOpen(true);
               }}
               aria-label="ตั้งค่าและเมนู"
-              title="ตั้งค่าเสียง / โหมดฝึกสอน / กติกา"
+              title="ตั้งค่าเสียง / สั่น / โหมดฝึกสอน / กติกา"
               className="min-w-[40px] min-h-[40px] desk:min-w-[36px] desk:min-h-[36px] px-2.5 rounded-xl bg-black/45 border border-brass/35 text-xs font-heading font-bold text-ivory hover:border-brass flex items-center justify-center gap-1 transition"
             >
               <span>⚙</span>
@@ -387,6 +438,13 @@ export function LobbyTabletop({
             className="px-3.5 py-2 rounded-xl bg-brass/15 border border-brass/55 text-amber-200 text-xs font-semibold shrink-0"
           >
             📣 {room.systemNotice}
+          </div>
+        )}
+
+        {pendingCount > 0 && (
+          <div className="px-3.5 py-2 rounded-xl bg-emerald-950/60 border border-emerald-400/40 text-emerald-200 text-xs font-semibold shrink-0">
+            ⏳ เพื่อนที่รอคิวเข้ารอบถัดไป ({pendingCount} คน):{" "}
+            {room.pendingPlayers?.map((p) => p.name).join(", ")}
           </div>
         )}
 
@@ -443,7 +501,7 @@ export function LobbyTabletop({
           </div>
         )}
 
-        {/* MAIN CONTENT: Mobile Single-Layer Scroll / Desktop 2-Column */}
+        {/* MAIN CONTENT */}
         <div className="flex-1 desk:min-h-0 grid grid-cols-1 desk:grid-cols-12 gap-4 items-stretch pb-28 desk:pb-5">
           {/* LEFT: PLAYERS TABLE */}
           <section className="desk:col-span-7 flex flex-col justify-between gap-3 rounded-2xl p-3.5 desk:p-4 border border-brass/35 bg-black/35 shadow-2xl desk:min-h-0">
@@ -464,7 +522,11 @@ export function LobbyTabletop({
                   }`}
                 >
                   {isReady
-                    ? `1 Master · 1 Insider · ${playerCount - 2} ชาวบ้าน`
+                    ? `1 Master · 1 Insider · ${playerCount - 2} ชาวบ้าน${
+                        nextMasterPreview
+                          ? ` • Master คนแรก: ${nextMasterPreview.name}`
+                          : ""
+                      }`
                     : `ต้องการอีก ${needed} คนเพื่อเริ่มเกม`}
                 </p>
               </div>
@@ -475,7 +537,7 @@ export function LobbyTabletop({
                   disabled={busyAction}
                   onClick={() => {
                     playTactileSound("card", soundEnabled);
-                    vibrate(10);
+                    vibrate(10, hapticsEnabled);
                     onAction("add_bot");
                   }}
                   className="min-h-[38px] px-3 py-1 rounded-full border border-brass/50 bg-brass/15 hover:bg-brass/30 text-brass-light font-heading text-xs font-bold transition disabled:opacity-45 shrink-0"
@@ -498,8 +560,8 @@ export function LobbyTabletop({
                     const subLabel = isBot
                       ? "บอทอัตโนมัติ (ช่วยทาย/โหวต)"
                       : isSlotHost
-                      ? "เจ้าโต๊ะ"
-                      : "พร้อมเล่น";
+                      ? "เจ้าโต๊ะ (Host)"
+                      : `ที่นั่ง #${seatNum} • พร้อมเล่น`;
 
                     return (
                       <div
@@ -544,7 +606,61 @@ export function LobbyTabletop({
                           </div>
                         </div>
 
-                        <div className="shrink-0">
+                        <div className="flex items-center gap-1 shrink-0">
+                          {isHost && playerCount > 1 && (
+                            <div className="flex items-center gap-0.5">
+                              {idx > 0 && (
+                                <button
+                                  type="button"
+                                  disabled={busyAction}
+                                  onClick={() =>
+                                    onAction("move_seat", {
+                                      targetId: player.id,
+                                      direction: -1,
+                                    })
+                                  }
+                                  className="min-w-[28px] min-h-[34px] rounded border border-ink/15 bg-ink/5 hover:bg-brass/25 text-ink font-mono text-[11px] font-bold"
+                                  title={`เลื่อน ${player.name} ขึ้นลำดับที่นั่ง`}
+                                  aria-label={`เลื่อนที่นั่ง ${player.name} ขึ้น`}
+                                >
+                                  ↑
+                                </button>
+                              )}
+                              {idx < playerCount - 1 && (
+                                <button
+                                  type="button"
+                                  disabled={busyAction}
+                                  onClick={() =>
+                                    onAction("move_seat", {
+                                      targetId: player.id,
+                                      direction: 1,
+                                    })
+                                  }
+                                  className="min-w-[28px] min-h-[34px] rounded border border-ink/15 bg-ink/5 hover:bg-brass/25 text-ink font-mono text-[11px] font-bold"
+                                  title={`เลื่อน ${player.name} ลงลำดับที่นั่ง`}
+                                  aria-label={`เลื่อนที่นั่ง ${player.name} ลง`}
+                                >
+                                  ↓
+                                </button>
+                              )}
+                            </div>
+                          )}
+
+                          {isHost && !isBot && !isSlotHost && (
+                            <button
+                              type="button"
+                              disabled={busyAction}
+                              onClick={() => {
+                                playTactileSound("card", soundEnabled);
+                                onAction("transfer_host", { targetId: player.id });
+                              }}
+                              className="min-h-[34px] px-1.5 rounded-lg border border-brass/50 bg-brass/15 hover:bg-brass/30 text-[#7A5311] font-heading text-[11px] font-bold transition"
+                              title={`โอนสิทธิ์ Host ให้ ${player.name}`}
+                            >
+                              👑
+                            </button>
+                          )}
+
                           {isBot && isHost ? (
                             <button
                               type="button"
@@ -553,7 +669,7 @@ export function LobbyTabletop({
                                 playTactileSound("rustle", soundEnabled);
                                 onAction("remove_bot", { targetId: player.id });
                               }}
-                              className="min-w-[40px] min-h-[38px] px-2 rounded-lg border border-ink/20 bg-ink/5 hover:bg-crimson/15 hover:text-red-700 text-ink-soft font-heading text-xs font-bold transition"
+                              className="min-w-[40px] min-h-[34px] px-2 rounded-lg border border-ink/20 bg-ink/5 hover:bg-crimson/15 hover:text-red-700 text-ink-soft font-heading text-xs font-bold transition"
                               title={`นำ ${player.name} ออกจากโต๊ะ`}
                             >
                               ✕ ลบ
@@ -580,7 +696,7 @@ export function LobbyTabletop({
                                       targetId: player.id,
                                     });
                                   }}
-                                  className="min-h-[38px] px-2 rounded-lg border border-ink/20 bg-ink/5 hover:bg-crimson/15 hover:text-red-700 text-ink-soft font-heading text-xs font-bold transition disabled:opacity-45"
+                                  className="min-h-[34px] px-2 rounded-lg border border-ink/20 bg-ink/5 hover:bg-crimson/15 hover:text-red-700 text-ink-soft font-heading text-xs font-bold transition disabled:opacity-45"
                                   title={
                                     kickValidation.ok
                                       ? `เสนอโหวตเตะ ${player.name} (ต้องการ ${kickValidation.majorityNeeded}/${kickValidation.eligibleVoterIds.length} เสียง)`
@@ -642,12 +758,21 @@ export function LobbyTabletop({
                 </span>
                 {selectedDeckMeta.name} ({selectedDeckCount} ใบ)
               </div>
-              <div className="flex items-center gap-1.5">
-                <span className="px-2.5 py-1 rounded-lg bg-black/50 border border-brass/25 font-mono text-[11px] font-bold text-brass-light">
-                  ⏳ {timerSec === 180 ? "03:00" : "05:00"}
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <span className="px-2 py-1 rounded-lg bg-black/50 border border-brass/25 font-mono text-[11px] font-bold text-brass-light">
+                  ทาย {Math.round(timerSec / 60)}:00
                 </span>
-                <span className="px-2.5 py-1 rounded-lg bg-black/50 border border-brass/25 font-heading text-[11px] font-semibold text-ivory/90">
-                  {masterMode === "random" ? "สุ่มจากคนในโต๊ะ" : "สลับวน"}
+                <span className="px-2 py-1 rounded-lg bg-black/50 border border-brass/25 font-mono text-[11px] font-bold text-brass-light">
+                  คุย{" "}
+                  {phase2Mode === "elapsed"
+                    ? "เท่าที่ทาย"
+                    : `${Math.round(phase2ConfigSec / 60)}:00`}
+                </span>
+                <span className="px-2 py-1 rounded-lg bg-black/50 border border-brass/25 font-mono text-[11px] font-bold text-brass-light">
+                  โหวต {voteDurationSec}s
+                </span>
+                <span className="px-2 py-1 rounded-lg bg-black/50 border border-brass/25 font-heading text-[11px] font-semibold text-ivory/90">
+                  {masterMode === "random" ? "สุ่ม Master" : "สลับวน"}
                 </span>
               </div>
             </div>
@@ -657,7 +782,7 @@ export function LobbyTabletop({
           <section className="desk:col-span-5 flex flex-col justify-between gap-3 rounded-2xl p-3.5 desk:p-4 border border-brass/25 bg-black/45 shadow-2xl desk:min-h-0">
             <div className="flex items-center justify-between shrink-0">
               <h2 className="font-heading text-sm font-bold">
-                <span className="text-brass">✦</span> เลือกสำรับคำศัพท์
+                <span className="text-brass">✦</span> เลือกสำรับ &amp; ตั้งเวลา
               </h2>
               <span className="font-mono text-[10px] text-brass/80">
                 {isHost ? `5 DECKS (${WORD_BANK.length} คำ)` : "HOST เป็นผู้เลือก"}
@@ -724,36 +849,100 @@ export function LobbyTabletop({
               </div>
 
               {/* SETTINGS PANEL */}
-              <div className="rounded-xl bg-black/40 border border-brass/25 p-3 flex flex-col gap-2.5 shrink-0">
+              <div className="rounded-xl bg-black/40 border border-brass/25 p-3 flex flex-col gap-2 shrink-0">
                 <div className="flex items-center justify-between gap-2 flex-wrap">
                   <span className="text-xs font-semibold text-ivory/90">
                     ⏳ เวลาทาย (Phase 1):
                   </span>
                   <div className="flex items-center gap-1 bg-black/50 p-1 rounded-lg border border-brass/20">
+                    {(
+                      [
+                        [180, "03:00"],
+                        [300, "05:00"],
+                        [420, "07:00"],
+                      ] as const
+                    ).map(([sec, lbl]) => (
+                      <button
+                        key={sec}
+                        type="button"
+                        disabled={!isHost || busyAction}
+                        onClick={() => handleSelectTimer(sec)}
+                        className={`min-h-[34px] px-2.5 rounded-md font-mono text-xs font-bold transition ${
+                          timerSec === sec
+                            ? "bg-ivory text-ink shadow"
+                            : "text-ivory/65"
+                        }`}
+                      >
+                        {lbl}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <span className="text-xs font-semibold text-ivory/90">
+                    🗣️ เวลาเจรจา (Phase 2):
+                  </span>
+                  <div className="flex items-center gap-1 bg-black/50 p-1 rounded-lg border border-brass/20">
                     <button
                       type="button"
                       disabled={!isHost || busyAction}
-                      onClick={() => handleSelectTimer(300)}
-                      className={`min-h-[36px] px-3 rounded-md font-mono text-xs font-bold transition ${
-                        timerSec === 300
+                      onClick={() => handleSelectPhase2("fixed", 120)}
+                      className={`min-h-[34px] px-2.5 rounded-md font-mono text-xs font-bold transition ${
+                        phase2Mode === "fixed" && phase2ConfigSec === 120
                           ? "bg-ivory text-ink shadow"
                           : "text-ivory/65"
                       }`}
                     >
-                      05:00
+                      02:00
                     </button>
                     <button
                       type="button"
                       disabled={!isHost || busyAction}
-                      onClick={() => handleSelectTimer(180)}
-                      className={`min-h-[36px] px-3 rounded-md font-mono text-xs font-bold transition ${
-                        timerSec === 180
+                      onClick={() => handleSelectPhase2("fixed", 180)}
+                      className={`min-h-[34px] px-2.5 rounded-md font-mono text-xs font-bold transition ${
+                        phase2Mode === "fixed" && phase2ConfigSec === 180
                           ? "bg-ivory text-ink shadow"
                           : "text-ivory/65"
                       }`}
                     >
                       03:00
                     </button>
+                    <button
+                      type="button"
+                      disabled={!isHost || busyAction}
+                      onClick={() => handleSelectPhase2("elapsed")}
+                      className={`min-h-[34px] px-2 rounded-md font-heading text-[11px] font-bold transition ${
+                        phase2Mode === "elapsed"
+                          ? "bg-ivory text-ink shadow"
+                          : "text-ivory/65"
+                      }`}
+                    >
+                      เท่าเวลาทาย
+                    </button>
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <span className="text-xs font-semibold text-ivory/90">
+                    🗳️ เวลาโหวต (คงที่):
+                  </span>
+                  <div className="flex items-center gap-1 bg-black/50 p-1 rounded-lg border border-brass/20">
+                    {([45, 60, 90] as const).map((sec) => (
+                      <button
+                        key={sec}
+                        type="button"
+                        disabled={!isHost || busyAction}
+                        onClick={() => handleSelectVoteTimer(sec)}
+                        className={`min-h-[34px] px-2.5 rounded-md font-mono text-xs font-bold transition ${
+                          voteDurationSec === sec
+                            ? "bg-ivory text-ink shadow"
+                            : "text-ivory/65"
+                        }`}
+                      >
+                        {sec}s
+                      </button>
+                    ))}
                   </div>
                 </div>
 
@@ -766,7 +955,7 @@ export function LobbyTabletop({
                       type="button"
                       disabled={!isHost || busyAction}
                       onClick={() => handleSelectMasterMode("rotate")}
-                      className={`min-h-[36px] px-3 rounded-md font-heading text-xs font-bold transition ${
+                      className={`min-h-[34px] px-2.5 rounded-md font-heading text-xs font-bold transition ${
                         masterMode === "rotate"
                           ? "bg-ivory text-ink shadow"
                           : "text-ivory/65"
@@ -778,7 +967,7 @@ export function LobbyTabletop({
                       type="button"
                       disabled={!isHost || busyAction}
                       onClick={() => handleSelectMasterMode("random")}
-                      className={`min-h-[36px] px-3 rounded-md font-heading text-xs font-bold transition ${
+                      className={`min-h-[34px] px-2.5 rounded-md font-heading text-xs font-bold transition ${
                         masterMode === "random"
                           ? "bg-ivory text-ink shadow"
                           : "text-ivory/65"
@@ -928,11 +1117,34 @@ export function LobbyTabletop({
                 playTactileSound("rustle", !soundEnabled);
                 onToggleSound();
               }}
-              className="w-full min-h-[48px] px-4 rounded-xl bg-white border border-ink/15 font-heading text-sm font-bold flex items-center justify-between"
+              className="w-full min-h-[44px] px-4 rounded-xl bg-white border border-ink/15 font-heading text-sm font-bold flex items-center justify-between"
             >
               <span>เสียงเอฟเฟกต์</span>
               <span>{soundEnabled ? "🔊 ON" : "🔇 OFF"}</span>
             </button>
+
+            {onToggleHaptics && (
+              <button
+                type="button"
+                onClick={onToggleHaptics}
+                className="w-full min-h-[44px] px-4 rounded-xl bg-white border border-ink/15 font-heading text-sm font-bold flex items-center justify-between"
+              >
+                <span>สั่นเตือนเวลา (Haptics)</span>
+                <span>{hapticsEnabled ? "📳 ON" : "OFF"}</span>
+              </button>
+            )}
+
+            {onToggleTableAudio && (
+              <button
+                type="button"
+                onClick={onToggleTableAudio}
+                className="w-full min-h-[44px] px-4 rounded-xl bg-white border border-ink/15 font-heading text-sm font-bold flex items-center justify-between"
+                title="ลดเสียงเอฟเฟกต์ซ้อนกันเมื่อตั้งวงด้วยกัน (ให้ดังเฉพาะเครื่อง Host/Master)"
+              >
+                <span>โหมดเสียงวงโต๊ะ</span>
+                <span>{tableAudioOnly ? "🎙️ เฉพาะ Host/Master" : "ทุกเครื่อง"}</span>
+              </button>
+            )}
 
             <button
               type="button"
@@ -940,7 +1152,7 @@ export function LobbyTabletop({
                 playTactileSound("card", soundEnabled);
                 onToggleTraining();
               }}
-              className="w-full min-h-[48px] px-4 rounded-xl bg-white border border-ink/15 font-heading text-sm font-bold flex items-center justify-between"
+              className="w-full min-h-[44px] px-4 rounded-xl bg-white border border-ink/15 font-heading text-sm font-bold flex items-center justify-between"
             >
               <span>โหมดฝึกสอน</span>
               <span>{trainingEnabled ? "🎓 ON" : "OFF"}</span>
@@ -953,7 +1165,7 @@ export function LobbyTabletop({
                 playTactileSound("card", soundEnabled);
                 setRulesOpen(true);
               }}
-              className="w-full min-h-[48px] px-4 rounded-xl bg-white border border-ink/15 font-heading text-sm font-bold flex items-center justify-between"
+              className="w-full min-h-[44px] px-4 rounded-xl bg-white border border-ink/15 font-heading text-sm font-bold flex items-center justify-between"
             >
               <span>📖 กติกาการเล่น</span>
               <span>→</span>
@@ -966,7 +1178,7 @@ export function LobbyTabletop({
                 playTactileSound("card", soundEnabled);
                 setShareModalOpen(true);
               }}
-              className="w-full min-h-[48px] px-4 rounded-xl bg-white border border-ink/15 font-heading text-sm font-bold flex items-center justify-between"
+              className="w-full min-h-[44px] px-4 rounded-xl bg-white border border-ink/15 font-heading text-sm font-bold flex items-center justify-between"
             >
               <span>📤 แชร์ลิงก์ &amp; QR Code</span>
               <span>→</span>

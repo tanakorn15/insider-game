@@ -10,8 +10,7 @@ interface OpponentRailProps {
   pingedPlayerId: string | null;
   pingActive: boolean;
   status: GameStatus;
-  voteASubmittedIds: string[];
-  voteBSubmittedIds: string[];
+  voteSubmittedIds?: string[];
   privateMemos: Record<string, "suspect" | "cleared">;
   onCycleMemo: (playerId: string) => void;
 }
@@ -24,8 +23,7 @@ export function OpponentRail({
   pingedPlayerId,
   pingActive,
   status,
-  voteASubmittedIds,
-  voteBSubmittedIds,
+  voteSubmittedIds = [],
   privateMemos,
   onCycleMemo,
 }: OpponentRailProps) {
@@ -37,9 +35,7 @@ export function OpponentRail({
           status !== "phase1" && p.id === guesserId;
         const isPing = pingActive && p.id === pingedPlayerId;
         const memo = privateMemos[p.id];
-        const hasVoted =
-          (status === "voteA" && voteASubmittedIds.includes(p.id)) ||
-          (status === "voteB" && voteBSubmittedIds.includes(p.id));
+        const hasVoted = status === "vote" && voteSubmittedIds.includes(p.id);
 
         const cls = [
           "seat-assembly",

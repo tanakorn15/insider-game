@@ -1,14 +1,21 @@
 import crypto from "node:crypto";
 import type {
   MasterMode,
+  PendingVerdictSecret,
   PublicPlayer,
   PublicRoomState,
   Role,
+  Scoreboard,
+  SealedVerdictSummary,
   SecretRoomState,
+  VerdictData,
   VerdictVoteEntry,
 } from "@/lib/types";
 
 export const PHASE1_DURATION_SEC = 300;
+export const PHASE2_DEFAULT_SEC = 120;
+export const VOTE_DEFAULT_SEC = 60;
+
 const ROOM_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const BOT_PERSONAS = [
   "บอท โมจิ",
@@ -75,37 +82,16 @@ export function assignRoles(
   return { masterId, insiderId: insider.id };
 }
 
-export function buildBotVotesA(
-  room: PublicRoomState,
-  insiderId: string
-): Record<string, boolean> {
-  const votes: Record<string, boolean> = {};
-  const fastGuess = room.phase2DurationSec > 0 && room.phase2DurationSec <= 60;
-
-  for (const p of room.players) {
-    if (!p.isBot) continue;
-    if (p.id === room.guesserId) {
-      votes[p.id] = false;
-      continue;
-    }
-    if (p.id === insiderId) {
-      votes[p.id] = crypto.randomInt(0, 100) < 60;
-    } else {
-      const suspectChance = fastGuess ? 45 : 28;
-      votes[p.id] = crypto.randomInt(0, 100) < suspectChance;
-    }
-  }
-  return votes;
-}
-
-export function buildBotVotesB(
+/**
+ * Generates automated votes for bots in the single-phase Vote.
+ * Bots can vote for any non-Master player (including the Guesser), never themselves.
+ */
+export function buildBotVotes(
   room: PublicRoomState,
   masterId: string,
   insiderId: string
 ): Record<string, string> {
-  const eligibleTargets = room.players.filter(
-    (p) => p.id !== masterId && p.id !== room.guesserId
-  );
+  const eligibleTargets = room.players.filter((p) => p.id !== masterId);
   if (eligibleTargets.length === 0) return {};
 
   const votes: Record<string, string> = {};
@@ -119,7 +105,11 @@ export function buildBotVotesB(
     if (p.id === insiderId) {
       const chosen = pool[crypto.randomInt(0, pool.length)];
       votes[p.id] = chosen.id;
-    } else if (insiderEligible && crypto.randomInt(0, 100) < 42) {
+    } else if (
+      insiderEligible &&
+      insiderId !== p.id &&
+      crypto.randomInt(0, 100) < 42
+    ) {
       votes[p.id] = insiderId;
     } else {
       const chosen = pool[crypto.randomInt(0, pool.length)];
@@ -146,145 +136,169 @@ export function buildRolesMap(
 export function computePhaseRemaining(room: PublicRoomState, nowMs: number): number {
   const elapsedSec = Math.max(0, (nowMs - room.phaseStartedAt) / 1000);
   if (room.status === "phase1") {
+    if (room.phase1PausedAt != null && room.phase1PausedRemainingSec != null) {
+      return Math.max(0, room.phase1PausedRemainingSec);
+    }
     return Math.max(0, room.phase1DurationSec - elapsedSec);
   }
   if (room.status === "phase2") {
+    if (room.phase2PausedAt != null && room.phase2PausedRemainingSec != null) {
+      return Math.max(0, room.phase2PausedRemainingSec);
+    }
     return Math.max(0, room.phase2DurationSec - elapsedSec);
+  }
+  if (room.status === "vote") {
+    const dur = room.voteDurationSec ?? VOTE_DEFAULT_SEC;
+    return Math.max(0, dur - elapsedSec);
   }
   return 0;
 }
 
-export function resolveVoteA(
-  room: PublicRoomState,
-  secret: SecretRoomState
-): Partial<PublicRoomState> {
-  const values = Object.values(secret.votesA);
-  const yesCount = values.filter(Boolean).length;
-  const noCount = values.length - yesCount;
-  const majorityYes = yesCount > values.length / 2;
-
-  const guesser = room.players.find((p) => p.id === room.guesserId);
-  const insider = room.players.find((p) => p.id === secret.insiderId);
-
-  if (majorityYes && guesser) {
-    const caught = guesser.id === secret.insiderId;
-    const voteBreakdown: VerdictVoteEntry[] = room.players.map((p) => {
-      const suspect = Boolean(secret.votesA[p.id]);
-      return {
-        voterName: p.name,
-        targetName: suspect ? guesser.name : "ปล่อยผ่าน",
-        hit: suspect && caught,
-      };
-    });
-
-    return {
-      status: "verdict",
-      voteAResult: { yesCount, noCount, majorityYes: true },
-      verdict: {
-        winners: caught ? "citizens" : "insider",
-        title: caught ? "จับตัว INSIDER ได้สำเร็จ!" : "จับผิดตัว! INSIDER ชนะ",
-        detail: caught
-          ? `เสียงส่วนใหญ่โหวตสงสัย ${guesser.name} (ผู้ทายคำถูก) และเป็น Insider ตัวจริง!`
-          : `เสียงส่วนใหญ่โหวต ${guesser.name} แต่ความจริงแล้ว ${insider?.name ?? ""} คือ Insider ตัวจริง!`,
-        word: secret.word,
-        category: secret.category,
-        accusedId: guesser.id,
-        rolesByPlayerId: buildRolesMap(room.players, secret.masterId, secret.insiderId),
-        voteBreakdown,
-      },
-    };
-  }
-
-  return {
-    status: "voteB",
-    voteAResult: { yesCount, noCount, majorityYes: false },
+export function incrementScoreboard(
+  current: Scoreboard | undefined,
+  winner: "citizens" | "insider" | "none"
+): Scoreboard {
+  const base: Scoreboard = {
+    citizens: current?.citizens ?? 0,
+    insider: current?.insider ?? 0,
+    timeout: current?.timeout ?? 0,
   };
+  if (winner === "citizens") return { ...base, citizens: base.citizens + 1 };
+  if (winner === "insider") return { ...base, insider: base.insider + 1 };
+  return { ...base, timeout: base.timeout + 1 };
 }
 
-export function resolveVoteB(
+/**
+ * Resolves single-phase voting into a SEALED summary (`verdictSealed`).
+ * Public state receives vote tally and accused/tie summary WITHOUT leaking
+ * who the Insider is or who won until Master authorizes `reveal_verdict`.
+ * Tie rule: if top votes tie among 2+ candidates, Insider wins!
+ */
+export function resolveSingleVoteToSealed(
   room: PublicRoomState,
-  secret: SecretRoomState
-): Partial<PublicRoomState> {
+  secret: SecretRoomState,
+  votes: Record<string, string>
+): {
+  sealedVerdict: SealedVerdictSummary;
+  pendingVerdict: PendingVerdictSecret;
+  voteCounts: Record<string, number>;
+} {
   const counts: Record<string, number> = {};
   for (const p of room.players) {
-    if (p.id !== secret.masterId && p.id !== room.guesserId) {
+    if (p.id !== secret.masterId) {
       counts[p.id] = 0;
     }
   }
 
-  for (const targetId of Object.values(secret.votesB)) {
+  for (const targetId of Object.values(votes)) {
     if (counts[targetId] !== undefined) {
       counts[targetId] += 1;
     }
   }
 
-  let maxVotes = -1;
+  let maxVotes = 0;
   for (const v of Object.values(counts)) {
     if (v > maxVotes) maxVotes = v;
   }
 
-  const topIds = Object.entries(counts)
-    .filter(([, v]) => v === maxVotes)
-    .map(([id]) => id);
+  const topIds =
+    maxVotes > 0
+      ? Object.entries(counts)
+          .filter(([, v]) => v === maxVotes)
+          .map(([id]) => id)
+      : [];
 
-  if (topIds.length > 1) {
-    const guesser = room.players.find((p) => p.id === room.guesserId);
-    if (guesser?.isBot) {
-      const nonSelf = topIds.filter((id) => id !== guesser.id);
-      const pool =
-        guesser.id === secret.insiderId && nonSelf.length > 0 ? nonSelf : topIds;
-      const pickedId = pool[crypto.randomInt(0, pool.length)];
-      return finalizeAccusation(room, secret, pickedId, counts, maxVotes);
-    }
-    // Official Insider rule: the Guesser breaks the tie!
+  const isTie = topIds.length !== 1;
+  const accusedId = topIds.length === 1 ? topIds[0] : null;
+  const accused = accusedId
+    ? room.players.find((p) => p.id === accusedId) ?? null
+    : null;
+  const insider = room.players.find((p) => p.id === secret.insiderId) ?? null;
+
+  const tiedNames = topIds
+    .map((id) => room.players.find((p) => p.id === id)?.name)
+    .filter((name): name is string => Boolean(name));
+
+  // Public vote breakdown omits `hit` so Insider identity stays sealed until Master reveals
+  const publicBreakdown: VerdictVoteEntry[] = room.players.map((p) => {
+    const targetId = votes[p.id];
+    const target = targetId
+      ? room.players.find((t) => t.id === targetId)
+      : null;
     return {
-      voteBCounts: counts,
-      tieCandidates: topIds,
+      voterName: p.name,
+      targetName: target?.name ?? "งดออกเสียง",
     };
-  }
+  });
 
-  const accusedId = topIds[0];
-  return finalizeAccusation(room, secret, accusedId, counts, maxVotes);
-}
+  const secretBreakdown: VerdictVoteEntry[] = room.players.map((p) => {
+    const targetId = votes[p.id];
+    const target = targetId
+      ? room.players.find((t) => t.id === targetId)
+      : null;
+    return {
+      voterName: p.name,
+      targetName: target?.name ?? "งดออกเสียง",
+      hit: targetId === secret.insiderId,
+    };
+  });
 
-export function finalizeAccusation(
-  room: PublicRoomState,
-  secret: SecretRoomState,
-  accusedId: string,
-  counts: Record<string, number>,
-  voteCount?: number
-): Partial<PublicRoomState> {
-  const accused = room.players.find((p) => p.id === accusedId);
-  const insider = room.players.find((p) => p.id === secret.insiderId);
-  const caught = accusedId === secret.insiderId;
+  const caught = !isTie && accusedId === secret.insiderId;
+  const winners: "citizens" | "insider" = caught ? "citizens" : "insider";
 
-  const voteBreakdown: VerdictVoteEntry[] = room.players
-    .filter((p) => secret.votesB[p.id])
-    .map((p) => {
-      const targetId = secret.votesB[p.id];
-      const target = room.players.find((t) => t.id === targetId);
-      return {
-        voterName: p.name,
-        targetName: target?.name ?? "-",
-        hit: targetId === secret.insiderId,
-      };
-    });
+  const title = isTie
+    ? "คะแนนเสมอกัน! INSIDER ชนะ"
+    : caught
+    ? "ปิดคดี! ชาวบ้าน & Master ชนะ"
+    : "ชี้ตัวผิดคน! INSIDER ชนะ";
+
+  const detail = isTie
+    ? `ผลโหวตสูงสุดเสมอกัน (${tiedNames.join(", ")} ได้คนละ ${maxVotes} เสียง) — ไม่สามารถชี้ตัวเด็ดขาดได้ INSIDER (${insider?.name ?? ""}) หลบหนีสำเร็จ!`
+    : caught
+    ? `ผลโหวตชี้ตัว ${accused?.name ?? ""} (${maxVotes} เสียง) ซึ่งเป็น Insider ตัวจริง!`
+    : `ผลโหวตชี้ตัว ${accused?.name ?? ""} (${maxVotes} เสียง) แต่ Insider ตัวจริงคือ ${insider?.name ?? ""}!`;
 
   return {
-    status: "verdict",
-    voteBCounts: counts,
-    tieCandidates: null,
-    verdict: {
-      winners: caught ? "citizens" : "insider",
-      title: caught ? "ปิดคดี! ชาวบ้าน & Master ชนะ" : "INSIDER หลบหนีสำเร็จ!",
-      detail: caught
-        ? `ผลโหวตชี้ตัว ${accused?.name ?? ""}${voteCount !== undefined ? ` (${voteCount} เสียง)` : ""} ซึ่งเป็น Insider ตัวจริง!`
-        : `ผลโหวตชี้ตัว ${accused?.name ?? ""}${voteCount !== undefined ? ` (${voteCount} เสียง)` : ""} แต่ Insider ตัวจริงคือ ${insider?.name ?? ""}!`,
+    voteCounts: counts,
+    sealedVerdict: {
       word: secret.word,
       category: secret.category,
       accusedId,
-      rolesByPlayerId: buildRolesMap(room.players, secret.masterId, secret.insiderId),
-      voteBreakdown,
+      accusedName: accused?.name ?? null,
+      isTie,
+      tiedNames,
+      voteCounts: counts,
+      voteBreakdown: publicBreakdown,
     },
+    pendingVerdict: {
+      winners,
+      title,
+      detail,
+      accusedId,
+      isTie,
+      rolesByPlayerId: buildRolesMap(
+        room.players,
+        secret.masterId,
+        secret.insiderId
+      ),
+      voteBreakdown: secretBreakdown,
+    },
+  };
+}
+
+export function materializeVerdict(
+  sealed: SealedVerdictSummary,
+  pending: PendingVerdictSecret
+): VerdictData {
+  return {
+    winners: pending.winners,
+    title: pending.title,
+    detail: pending.detail,
+    word: sealed.word,
+    category: sealed.category,
+    accusedId: pending.accusedId,
+    isTie: pending.isTie,
+    rolesByPlayerId: pending.rolesByPlayerId,
+    voteBreakdown: pending.voteBreakdown,
   };
 }

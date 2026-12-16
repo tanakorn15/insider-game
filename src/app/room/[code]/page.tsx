@@ -6,7 +6,7 @@ import { doc, onSnapshot } from "firebase/firestore";
 import { GameplayTabletop } from "@/components/GameplayTabletop";
 import { LobbyTabletop } from "@/components/LobbyTabletop";
 import { getClientDb } from "@/lib/firebaseClient";
-import { playTactileSound, syncWakeLock, unlockAudio } from "@/lib/sound";
+import { playTactileSound, syncWakeLock, unlockAudio, vibrate } from "@/lib/sound";
 import type {
   PublicRoomState,
   SecretRevealResponse,
@@ -35,12 +35,15 @@ export default function RoomPage() {
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [serverOffsetMs, setServerOffsetMs] = useState(0);
   const [soundEnabled, setSoundEnabled] = useState(true);
+  const [hapticsEnabled, setHapticsEnabled] = useState(true);
+  const [tableAudioOnly, setTableAudioOnly] = useState(false);
   const [trainingEnabled, setTrainingEnabled] = useState(true);
   const [pickingGuesser, setPickingGuesser] = useState(false);
   const [depressedKey, setDepressedKey] = useState<string | null>(null);
   const [busyAction, setBusyAction] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [kickedMessage, setKickedMessage] = useState<string | null>(null);
+  const [timerAlertPulse, setTimerAlertPulse] = useState(false);
 
   const [privateMemos, setPrivateMemos] = useState<
     Record<string, "suspect" | "cleared">
@@ -52,11 +55,12 @@ export default function RoomPage() {
   const serverOffsetRef = useRef(0);
   const bestClockRttRef = useRef(Infinity);
   const lastTimeoutAttemptRef = useRef(0);
-  const lastVoteAttemptRef = useRef(0);
+  const lastVoteTimeoutAttemptRef = useRef(0);
   const timeoutInFlightRef = useRef(false);
-  const voteInFlightRef = useRef(false);
+  const voteTimeoutInFlightRef = useRef(false);
   const wasJoinedRef = useRef(false);
   const lastKickExpireAttemptRef = useRef(0);
+  const firedAlertThresholdsRef = useRef<Set<string>>(new Set());
 
   const syncClockSample = useCallback(
     (t0: number, t1: number, serverNow: unknown) => {
@@ -74,7 +78,7 @@ export default function RoomPage() {
     []
   );
 
-  // Load saved session, nickname & sound preference
+  // Load saved session, nickname & preferences
   useEffect(() => {
     if (!roomCode) return;
     const savedName = localStorage.getItem("insider_player_name");
@@ -82,6 +86,12 @@ export default function RoomPage() {
 
     const savedSound = localStorage.getItem("insider_sfx");
     if (savedSound === "off") setSoundEnabled(false);
+
+    const savedHaptics = localStorage.getItem("insider_haptics");
+    if (savedHaptics === "off") setHapticsEnabled(false);
+
+    const savedTableAudio = localStorage.getItem("insider_table_audio");
+    if (savedTableAudio === "on") setTableAudioOnly(true);
 
     const savedTraining = localStorage.getItem("insider_training_enabled");
     if (savedTraining === "false") setTrainingEnabled(false);
@@ -138,7 +148,10 @@ export default function RoomPage() {
   }, []);
 
   useEffect(() => {
-    const activeTimer = room?.status === "phase1" || room?.status === "phase2";
+    const activeTimer =
+      room?.status === "phase1" ||
+      room?.status === "phase2" ||
+      room?.status === "vote";
     void syncWakeLock(Boolean(activeTimer));
     const onVis = () => {
       if (document.visibilityState === "visible" && activeTimer) {
@@ -149,28 +162,39 @@ export default function RoomPage() {
     return () => document.removeEventListener("visibilitychange", onVis);
   }, [room?.status]);
 
-  // 250ms local clock tick for smooth diegetic ring & hourglass rendering
+  // 250ms local clock tick
   useEffect(() => {
     const id = setInterval(() => setNowMs(Date.now()), 250);
     return () => clearInterval(id);
   }, []);
 
-  // Snap local clock immediately on phase transitions & recalibrate RTT baseline per round
+  // Snap local clock immediately on phase transitions & reset alert thresholds
   useEffect(() => {
     setNowMs(Date.now());
-  }, [room?.status, room?.phaseStartedAt]);
+    firedAlertThresholdsRef.current.clear();
+  }, [room?.status, room?.phaseStartedAt, room?.phase2ExtendCount]);
 
   useEffect(() => {
     bestClockRttRef.current = Infinity;
   }, [room?.caseNumber]);
 
-  // Fetch player's private role & word when round starts, skips, or reveals in Vote 1+
+  const currentPlayer =
+    room?.players.find((p) => p.id === session?.playerId) ?? null;
+  const pendingPlayer =
+    room?.pendingPlayers?.find((p) => p.id === session?.playerId) ?? null;
+  const isMaster = Boolean(room && session && room.masterId === session.playerId);
+  const isHost = Boolean(room && session && room.hostId === session.playerId);
+
+  const effectiveTableSound =
+    soundEnabled && (!tableAudioOnly || isHost || isMaster);
+
+  // Fetch player's private role & word when round starts, skips, or advances phases
   const secretFetchKey = room
-    ? `${room.status}:${room.caseNumber}:${room.skipUsed}:${session?.playerId ?? ""}`
+    ? `${room.status}:${room.caseNumber}:${room.skipUsed}:${room.wordVersion ?? 1}:${session?.playerId ?? ""}`
     : "";
 
   useEffect(() => {
-    if (!room || !session || room.status === "lobby") {
+    if (!room || !session || !currentPlayer || room.status === "lobby") {
       setSecret(null);
       return;
     }
@@ -199,19 +223,19 @@ export default function RoomPage() {
     return () => {
       cancelled = true;
     };
-  }, [secretFetchKey, roomCode, room, session, syncClockSample]);
+  }, [secretFetchKey, roomCode, room, session, currentPlayer, syncClockSample]);
 
   // Reset local round memo & sound cues on room state changes
   useEffect(() => {
     if (!room) return;
 
     if (room.signals.length > prevSigCountRef.current && room.status === "phase1") {
-      playTactileSound("stamp", soundEnabled);
+      playTactileSound("stamp", effectiveTableSound);
     }
     prevSigCountRef.current = room.signals.length;
 
     if (prevStatusRef.current === "phase1" && room.status === "phase2") {
-      playTactileSound("flip", soundEnabled);
+      playTactileSound("flip", effectiveTableSound);
     }
     if (
       prevStatusRef.current !== room.status &&
@@ -220,7 +244,7 @@ export default function RoomPage() {
       setPrivateMemos({});
       setPickingGuesser(false);
       lastTimeoutAttemptRef.current = 0;
-      lastVoteAttemptRef.current = 0;
+      lastVoteTimeoutAttemptRef.current = 0;
     }
     prevStatusRef.current = room.status;
 
@@ -228,10 +252,10 @@ export default function RoomPage() {
       room.pingExpiresAt > prevPingAtRef.current &&
       room.pingExpiresAt > Date.now() + serverOffsetRef.current
     ) {
-      playTactileSound("ping", soundEnabled);
+      playTactileSound("ping", effectiveTableSound);
     }
     prevPingAtRef.current = room.pingExpiresAt;
-  }, [room, soundEnabled]);
+  }, [room, effectiveTableSound]);
 
   const sendSilentAction = useCallback(
     async (action: string, extra: Record<string, unknown> = {}): Promise<boolean> => {
@@ -253,7 +277,6 @@ export default function RoomPage() {
         syncClockSample(t0, Date.now(), data?.serverNow);
         return res.ok;
       } catch {
-        // Ignore silent background sync errors
         return false;
       }
     },
@@ -296,6 +319,9 @@ export default function RoomPage() {
     if (!room) return 0;
     const elapsed = Math.max(0, (syncedNowMs - room.phaseStartedAt) / 1000);
     if (room.status === "phase1") {
+      if (room.phase1PausedAt != null && room.phase1PausedRemainingSec != null) {
+        return Math.max(0, room.phase1PausedRemainingSec);
+      }
       return Math.max(0, room.phase1DurationSec - elapsed);
     }
     if (room.status === "phase2") {
@@ -304,14 +330,67 @@ export default function RoomPage() {
       }
       return Math.max(0, room.phase2DurationSec - elapsed);
     }
+    if (room.status === "vote") {
+      const voteDur = room.voteDurationSec ?? 60;
+      return Math.max(0, voteDur - elapsed);
+    }
     return 0;
   }, [room, syncedNowMs]);
 
-  // Auto-notify server when Phase 1 or Phase 2 timer hits 0 (retry-safe with clock resync)
+  // 3-way Time Warning & Expiry Alerts (Vibration + Audio + Visual Pulse)
   useEffect(() => {
-    if (!room || !session) return;
+    if (!room || !currentPlayer) return;
+    const isTimedPhase =
+      room.status === "phase1" ||
+      room.status === "phase2" ||
+      room.status === "vote";
+    if (!isTimedPhase) return;
+    if (room.status === "phase1" && room.phase1PausedAt != null) return;
+    if (room.status === "phase2" && room.phase2PausedAt != null) return;
+
+    const ceilSec = Math.ceil(remainingSec);
+    const total =
+      room.status === "phase1"
+        ? room.phase1DurationSec
+        : room.status === "phase2"
+        ? room.phase2DurationSec
+        : room.voteDurationSec ?? 60;
+
+    const checkpoints =
+      room.status === "vote"
+        ? [30, 10, 0]
+        : [60, 30, 10, 0];
+
+    for (const cp of checkpoints) {
+      if (cp > 0 && total <= cp) continue;
+      const key = `${room.status}:${room.phaseStartedAt}:${room.phase2ExtendCount ?? 0}:${cp}`;
+      if (ceilSec <= cp && !firedAlertThresholdsRef.current.has(key)) {
+        firedAlertThresholdsRef.current.add(key);
+        setTimerAlertPulse(true);
+        setTimeout(() => setTimerAlertPulse(false), 950);
+
+        if (cp === 0) {
+          playTactileSound("alarm", soundEnabled);
+          vibrate([120, 60, 120, 60, 180], hapticsEnabled);
+        } else if (cp === 10) {
+          playTactileSound("warning", soundEnabled);
+          vibrate([80, 45, 80], hapticsEnabled);
+        } else {
+          playTactileSound("warning", soundEnabled);
+          vibrate([50, 40, 50], hapticsEnabled);
+        }
+        break;
+      }
+    }
+  }, [room, currentPlayer, remainingSec, soundEnabled, hapticsEnabled]);
+
+  // Auto-notify server on Phase 1 timeout and Vote timeout (NEVER auto-skip Phase 2!)
+  useEffect(() => {
+    if (!room || !session || !currentPlayer) return;
     if (
       room.status === "phase1" &&
+      room.phase1PausedAt == null &&
+      !pickingGuesser &&
       remainingSec <= 0 &&
       !timeoutInFlightRef.current &&
       nowMs - lastTimeoutAttemptRef.current >= 1_500
@@ -322,43 +401,42 @@ export default function RoomPage() {
         timeoutInFlightRef.current = false;
       });
     }
+
     if (
-      room.status === "phase2" &&
-      room.phase2PausedAt == null &&
+      room.status === "vote" &&
       remainingSec <= 0 &&
-      !voteInFlightRef.current &&
-      nowMs - lastVoteAttemptRef.current >= 1_500
+      !voteTimeoutInFlightRef.current &&
+      nowMs - lastVoteTimeoutAttemptRef.current >= 1_500 &&
+      (!room.voteTimedOut || room.voteSubmittedIds.length >= 1)
     ) {
-      lastVoteAttemptRef.current = nowMs;
-      voteInFlightRef.current = true;
-      void sendSilentAction("start_vote").finally(() => {
-        voteInFlightRef.current = false;
+      lastVoteTimeoutAttemptRef.current = nowMs;
+      voteTimeoutInFlightRef.current = true;
+      void sendSilentAction("timeout_vote").finally(() => {
+        voteTimeoutInFlightRef.current = false;
       });
     }
-  }, [room, session, remainingSec, nowMs, sendSilentAction]);
-
-  const currentPlayer =
-    room?.players.find((p) => p.id === session?.playerId) ?? null;
-  const isMaster = Boolean(room && session && room.masterId === session.playerId);
-  const isHost = Boolean(room && session && room.hostId === session.playerId);
+  }, [room, session, currentPlayer, pickingGuesser, remainingSec, nowMs, sendSilentAction]);
 
   // Track if current player was voted out of the room
   useEffect(() => {
     if (!room || !sessionChecked) return;
-    if (session && currentPlayer) {
+    if (session && (currentPlayer || pendingPlayer)) {
       wasJoinedRef.current = true;
       setKickedMessage(null);
       return;
     }
-    if (wasJoinedRef.current && session && !currentPlayer) {
+    if (wasJoinedRef.current && session && !currentPlayer && !pendingPlayer) {
       wasJoinedRef.current = false;
       localStorage.removeItem(`insider_session_${roomCode}`);
+      if (localStorage.getItem("insider_last_room") === roomCode) {
+        localStorage.removeItem("insider_last_room");
+      }
       setSession(null);
       setKickedMessage(
         room.systemNotice || "คุณถูกโหวตนำออกจากห้องแล้ว"
       );
     }
-  }, [room, session, currentPlayer, sessionChecked, roomCode]);
+  }, [room, session, currentPlayer, pendingPlayer, sessionChecked, roomCode]);
 
   // Auto-expire kick votes at 30s
   useEffect(() => {
@@ -379,16 +457,29 @@ export default function RoomPage() {
     setTimeout(() => setDepressedKey(null), 150);
   }, []);
 
+  const handleSetPickingGuesser = useCallback(
+    (val: boolean) => {
+      setPickingGuesser(val);
+      if (room?.status === "phase1" && isMaster) {
+        void sendSilentAction("set_phase1_pause", { paused: val });
+      }
+    },
+    [room?.status, isMaster, sendSilentAction]
+  );
+
   // PC Keyboard Shortcuts
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (!room || !session) return;
+      if (!room || !session || !currentPlayer) return;
       if (pickingGuesser && e.key === "Escape") {
-        setPickingGuesser(false);
+        handleSetPickingGuesser(false);
         return;
       }
-      const tag = (e.target as HTMLElement | null)?.tagName;
+      const el = e.target as HTMLElement | null;
+      const tag = el?.tagName;
+      const roleAttr = el?.getAttribute?.("role");
       if (tag === "INPUT" || tag === "TEXTAREA") return;
+      const isInteractiveTarget = tag === "BUTTON" || roleAttr === "button";
 
       if (room.status === "phase1" && !pickingGuesser) {
         if (isMaster) {
@@ -401,25 +492,25 @@ export default function RoomPage() {
           } else if (e.key === "3") {
             triggerDepress("maybe");
             void sendAction("stamp", { answer: "maybe" });
-          } else if (e.key === "Enter" && tag !== "BUTTON") {
+          } else if (e.key === "Enter" && !isInteractiveTarget) {
             triggerDepress("found");
-            setPickingGuesser(true);
+            handleSetPickingGuesser(true);
           }
-        } else if (e.code === "Space" && tag !== "BUTTON") {
+        } else if (e.code === "Space" && !isInteractiveTarget) {
           e.preventDefault();
           void sendAction("ping_hand");
         }
       } else if (room.status === "phase2") {
         if (e.key === "h" || e.key === "H") {
           void sendAction("ping_hand");
-        } else if (e.code === "Space" && tag !== "BUTTON") {
+        } else if (e.code === "Space" && !isInteractiveTarget) {
           e.preventDefault();
-          if (isMaster || isHost) {
+          if (isMaster) {
             void sendAction("toggle_phase2_pause");
           } else {
             void sendAction("ping_hand");
           }
-        } else if (e.key === "Enter" && tag !== "BUTTON" && (isMaster || isHost)) {
+        } else if (e.key === "Enter" && !isInteractiveTarget && isMaster) {
           e.preventDefault();
           void sendAction("start_vote");
         }
@@ -427,7 +518,16 @@ export default function RoomPage() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [room, session, isMaster, isHost, pickingGuesser, sendAction, triggerDepress]);
+  }, [
+    room,
+    session,
+    currentPlayer,
+    isMaster,
+    pickingGuesser,
+    sendAction,
+    triggerDepress,
+    handleSetPickingGuesser,
+  ]);
 
   async function handleInlineJoin(e: React.FormEvent) {
     e.preventDefault();
@@ -452,6 +552,7 @@ export default function RoomPage() {
         playerId: data.playerId,
         playerToken: data.playerToken,
       };
+      localStorage.setItem("insider_last_room", roomCode);
       localStorage.setItem(
         `insider_session_${roomCode}`,
         JSON.stringify(newSession)
@@ -464,7 +565,7 @@ export default function RoomPage() {
     }
   }
 
-  async function handleLeaveLobby() {
+  async function handleLeaveRoom() {
     if (!session) {
       router.push("/");
       return;
@@ -486,6 +587,9 @@ export default function RoomPage() {
       // Navigate back home even if network request fails
     } finally {
       localStorage.removeItem(`insider_session_${roomCode}`);
+      if (localStorage.getItem("insider_last_room") === roomCode) {
+        localStorage.removeItem("insider_last_room");
+      }
       setBusyAction(false);
       router.push("/");
     }
@@ -553,8 +657,47 @@ export default function RoomPage() {
     );
   }
 
+  // Friend opened invite URL `/room/XXXX` and is queued for the next round
+  if (session && !currentPlayer && pendingPlayer) {
+    return (
+      <main className="tabletop-stage">
+        <div className="table-overhead-lamp" aria-hidden="true" />
+        <section className="lobby-table">
+          <div className="lobby-playmat lobby-playmat--compact">
+            <header className="lobby-header">
+              <div>
+                <span className="case-seal mono">WAITLIST • ROOM {room.code}</span>
+                <h1>รอคิวเข้าวงรอบถัดไป</h1>
+                <p className="lobby-sub">
+                  สวัสดี {pendingPlayer.name}! ตานี้กำลังเล่นอยู่ ระบบจะดึงคุณเข้านั่งโต๊ะทันทีที่จบตานี้
+                </p>
+              </div>
+            </header>
+            <div className="lobby-bottom-pack">
+              <div className="error-banner" style={{ borderColor: "#D9A441", background: "rgba(217,164,65,0.12)", color: "#F2CB78" }}>
+                ผู้เล่นในวงตอนนี้: {room.players.length}/8 คน • สถานะ: {room.status}
+              </div>
+              <button
+                type="button"
+                disabled={busyAction}
+                className="play-primary-btn"
+                onClick={() => void handleLeaveRoom()}
+              >
+                <span>ออกจากคิวกลับหน้าหลัก</span>
+              </button>
+            </div>
+          </div>
+        </section>
+      </main>
+    );
+  }
+
   // Friend opened invite URL `/room/XXXX` without a session yet
   if (!session || !currentPlayer) {
+    const isMidGame =
+      room.status !== "lobby" &&
+      room.status !== "verdict" &&
+      room.status !== "timeout";
     return (
       <main className="tabletop-stage">
         <div className="table-overhead-lamp" aria-hidden="true" />
@@ -566,6 +709,7 @@ export default function RoomPage() {
                 <h1>เข้าร่วมวง {room.code}</h1>
                 <p className="lobby-sub">
                   มีผู้เล่นนั่งรอแล้ว {room.players.length}/8 คน
+                  {isMidGame ? " (เกมกำลังดำเนินอยู่ — เข้าคิวรอรอบถัดไปได้ทันที)" : ""}
                 </p>
               </div>
             </header>
@@ -580,7 +724,7 @@ export default function RoomPage() {
             <form onSubmit={handleInlineJoin} className="lobby-bottom-pack">
               <div className="field-group" style={{ width: "100%" }}>
                 <label className="field-label mono" htmlFor="inlineJoinName">
-                  ตั้งชื่อเล่นของคุณสำหรับวง Discord นี้
+                  ตั้งชื่อเล่นของคุณสำหรับวงนี้
                 </label>
                 <input
                   id="inlineJoinName"
@@ -598,7 +742,11 @@ export default function RoomPage() {
                 disabled={joining}
               >
                 <span>
-                  {joining ? "กำลังเข้าร่วม..." : `นั่งโต๊ะห้อง ${room.code}`}
+                  {joining
+                    ? "กำลังเข้าร่วม..."
+                    : isMidGame
+                    ? `เข้าคิวรอรอบถัดไป (${room.code})`
+                    : `นั่งโต๊ะห้อง ${room.code}`}
                 </span>
               </button>
               <button
@@ -625,12 +773,29 @@ export default function RoomPage() {
         isHost={isHost}
         busyAction={busyAction}
         soundEnabled={soundEnabled}
+        hapticsEnabled={hapticsEnabled}
+        tableAudioOnly={tableAudioOnly}
         trainingEnabled={trainingEnabled}
         error={error}
         onToggleSound={() => {
           setSoundEnabled((prev) => {
             const next = !prev;
             localStorage.setItem("insider_sfx", next ? "on" : "off");
+            return next;
+          });
+        }}
+        onToggleHaptics={() => {
+          setHapticsEnabled((prev) => {
+            const next = !prev;
+            localStorage.setItem("insider_haptics", next ? "on" : "off");
+            if (next) vibrate(15, true);
+            return next;
+          });
+        }}
+        onToggleTableAudio={() => {
+          setTableAudioOnly((prev) => {
+            const next = !prev;
+            localStorage.setItem("insider_table_audio", next ? "on" : "off");
             return next;
           });
         }}
@@ -642,7 +807,7 @@ export default function RoomPage() {
           });
         }}
         onAction={(action, extra) => void sendAction(action, extra)}
-        onLeaveLobby={() => void handleLeaveLobby()}
+        onLeaveLobby={() => void handleLeaveRoom()}
       />
     );
   }
@@ -659,15 +824,33 @@ export default function RoomPage() {
       isHost={isHost}
       busyAction={busyAction}
       soundEnabled={soundEnabled}
+      hapticsEnabled={hapticsEnabled}
+      tableAudioOnly={tableAudioOnly}
       trainingEnabled={trainingEnabled}
       pickingGuesser={pickingGuesser}
       depressedKey={depressedKey}
       privateMemos={privateMemos}
+      timerAlertPulse={timerAlertPulse}
       error={error}
       onToggleSound={() => {
         setSoundEnabled((prev) => {
           const next = !prev;
           localStorage.setItem("insider_sfx", next ? "on" : "off");
+          return next;
+        });
+      }}
+      onToggleHaptics={() => {
+        setHapticsEnabled((prev) => {
+          const next = !prev;
+          localStorage.setItem("insider_haptics", next ? "on" : "off");
+          if (next) vibrate(15, true);
+          return next;
+        });
+      }}
+      onToggleTableAudio={() => {
+        setTableAudioOnly((prev) => {
+          const next = !prev;
+          localStorage.setItem("insider_table_audio", next ? "on" : "off");
           return next;
         });
       }}
@@ -683,8 +866,9 @@ export default function RoomPage() {
         localStorage.setItem("insider_training_enabled", "false");
       }}
       onCycleMemo={cycleMemo}
-      onSetPickingGuesser={setPickingGuesser}
+      onSetPickingGuesser={handleSetPickingGuesser}
       onAction={(action, extra) => void sendAction(action, extra)}
+      onLeaveGame={() => void handleLeaveRoom()}
     />
   );
 }

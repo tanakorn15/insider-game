@@ -2,6 +2,8 @@ export type DeckId = "all" | "everyday" | "thai" | "places" | "black";
 
 export type MasterMode = "random" | "rotate";
 
+export type Phase2Mode = "fixed" | "elapsed";
+
 export type Role = "master" | "insider" | "commoner";
 
 export type GameStatus =
@@ -9,8 +11,8 @@ export type GameStatus =
   | "roleReveal"
   | "phase1"
   | "phase2"
-  | "voteA"
-  | "voteB"
+  | "vote"
+  | "verdictSealed"
   | "verdict"
   | "timeout";
 
@@ -47,16 +49,27 @@ export interface SignalEntry {
   timeStr: string;
 }
 
-export interface VoteAResult {
-  yesCount: number;
-  noCount: number;
-  majorityYes: boolean;
-}
-
 export interface VerdictVoteEntry {
   voterName: string;
   targetName: string;
-  hit: boolean;
+  hit?: boolean;
+}
+
+export interface Scoreboard {
+  citizens: number;
+  insider: number;
+  timeout: number;
+}
+
+export interface SealedVerdictSummary {
+  word: string;
+  category: string;
+  accusedId: string | null;
+  accusedName: string | null;
+  isTie: boolean;
+  tiedNames: string[];
+  voteCounts: Record<string, number>;
+  voteBreakdown: VerdictVoteEntry[];
 }
 
 export interface VerdictData {
@@ -66,8 +79,19 @@ export interface VerdictData {
   word: string;
   category: string;
   accusedId: string | null;
+  isTie?: boolean;
   rolesByPlayerId: Record<string, Role>;
   voteBreakdown?: VerdictVoteEntry[];
+}
+
+export interface PendingVerdictSecret {
+  winners: "citizens" | "insider";
+  title: string;
+  detail: string;
+  accusedId: string | null;
+  isTie: boolean;
+  rolesByPlayerId: Record<string, Role>;
+  voteBreakdown: VerdictVoteEntry[];
 }
 
 export interface PublicRoomState {
@@ -79,26 +103,35 @@ export interface PublicRoomState {
   masterRotationIndex: number;
   masterMode?: MasterMode;
   players: PublicPlayer[];
+  pendingPlayers?: PublicPlayer[];
   masterId: string | null;
   guesserId: string | null;
   pingedPlayerId: string | null;
   pingExpiresAt: number;
   phase1DurationSec: number;
+  phase1PausedAt?: number | null;
+  phase1PausedRemainingSec?: number | null;
+  phase2Mode?: Phase2Mode;
+  phase2ConfigSec?: number;
+  phase2BaseDurationSec?: number;
+  phase2ExtendCount?: number;
   phaseStartedAt: number;
   phase2DurationSec: number;
   phase2PausedAt?: number | null;
   phase2PausedRemainingSec?: number | null;
+  voteDurationSec?: number;
+  voteSubmittedIds: string[];
+  voteCounts: Record<string, number> | null;
+  voteTimedOut?: boolean;
+  wordVersion?: number;
   roleReadyIds?: string[];
   readyToVoteIds?: string[];
   skipUsed: boolean;
   signals: SignalEntry[];
   lastSignal: SignalEntry | null;
-  voteASubmittedIds: string[];
-  voteAResult: VoteAResult | null;
-  voteBSubmittedIds: string[];
-  voteBCounts: Record<string, number> | null;
-  tieCandidates: string[] | null;
+  sealedVerdict?: SealedVerdictSummary | null;
   verdict: VerdictData | null;
+  scoreboard?: Scoreboard;
   usedWords: string[];
   kickVote?: KickVoteState | null;
   systemNotice?: string | null;
@@ -112,8 +145,8 @@ export interface SecretRoomState {
   masterId: string;
   insiderId: string;
   playerTokens: Record<string, string>;
-  votesA: Record<string, boolean>;
-  votesB: Record<string, string>;
+  votes: Record<string, string>;
+  pendingVerdict?: PendingVerdictSecret | null;
 }
 
 export interface SecretRevealResponse {
@@ -121,4 +154,5 @@ export interface SecretRevealResponse {
   role: Role;
   word: string | null;
   category: string | null;
+  wordVersion?: number;
 }

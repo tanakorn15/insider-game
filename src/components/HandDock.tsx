@@ -60,8 +60,7 @@ export function HandDock({
   }, [room.status, pickingGuesser, onToggleInspect]);
 
   const guesser = room.players.find((p) => p.id === room.guesserId);
-  const hasVotedA = room.voteASubmittedIds.includes(currentPlayerId);
-  const hasVotedB = room.voteBSubmittedIds.includes(currentPlayerId);
+  const hasVoted = room.voteSubmittedIds.includes(currentPlayerId);
 
   // Master Phase I: 3 Beveled 3D Answer Tiles + Separated Circular Phase Seal
   if (room.status === "phase1" && isMaster && !pickingGuesser) {
@@ -217,71 +216,28 @@ export function HandDock({
         onPlay: () => onAction("start_vote"),
       });
     }
-  } else if (room.status === "voteA") {
+  } else if (room.status === "vote") {
     useGrid2 = true;
-    promptText = `โหวต 1/2: คุณสงสัยว่า "${guesser?.name ?? ""}" (ผู้ทายถูก) คือ Insider ใช่หรือไม่? (${room.voteASubmittedIds.length}/${room.players.length})`;
-    if (hasVotedA) {
+    promptText = `โหวตชี้ตัวผู้ต้องสงสัย (${room.voteSubmittedIds.length}/${room.players.length})`;
+    if (hasVoted) {
       cards = [
         {
-          id: "votedA",
-          tone: "neutral",
-          cost: "LOCKED",
-          icon: "✓",
-          label: "ลงคะแนนแล้ว",
-          sub: "รอเพื่อนที่เหลือ...",
-          playable: false,
-          desc: "กำลังรอผู้เล่นคนอื่นในห้องลงคะแนนขั้นที่ 1",
-          onPlay: () => {},
-        },
-      ];
-    } else {
-      cards = [
-        {
-          id: "voteA_yes",
-          tone: "no",
-          cost: "VOTE 1",
-          icon: "!",
-          label: "ใช่ — สงสัย",
-          sub: `${guesser?.name ?? ""} คือไส้ศึก`,
-          playable: !busyAction,
-          desc: `โหวตสงสัยว่า ${guesser?.name ?? ""} คือ Insider ตัวจริง`,
-          onPlay: () => onAction("vote_a", { suspect: true }),
-        },
-        {
-          id: "voteA_no",
-          tone: "yes",
-          cost: "VOTE 1",
-          icon: "✓",
-          label: "ไม่ใช่ — รอด",
-          sub: "บริสุทธิ์",
-          playable: !busyAction,
-          desc: `โหวตให้ ${guesser?.name ?? ""} ผ่านไปโหวตชี้ตัวคนอื่นในขั้นที่ 2`,
-          onPlay: () => onAction("vote_a", { suspect: false }),
-        },
-      ];
-    }
-  } else if (room.status === "voteB" && !room.tieCandidates) {
-    useGrid2 = true;
-    promptText = `โหวต 2/2: ${guesser?.name ?? ""} รอดแล้ว (ใช่ ${room.voteAResult?.yesCount ?? 0} / ไม่ใช่ ${room.voteAResult?.noCount ?? 0}) — ชี้ตัวผู้ต้องสงสัย (${room.voteBSubmittedIds.length}/${room.players.length})`;
-    if (hasVotedB) {
-      cards = [
-        {
-          id: "votedB",
+          id: "voted",
           tone: "neutral",
           cost: "LOCKED",
           icon: "✓",
           label: "ชี้ตัวแล้ว",
           sub: "รอเพื่อนที่เหลือ...",
           playable: false,
-          desc: "กำลังรอผู้เล่นคนอื่นในห้องลงคะแนนขั้นที่ 2",
+          desc: "กำลังรอผู้เล่นคนอื่นในห้องลงคะแนน",
           onPlay: () => {},
         },
       ];
     } else {
       cards = room.players
-        .filter((p) => p.id !== room.masterId && p.id !== room.guesserId)
+        .filter((p) => p.id !== room.masterId && p.id !== currentPlayerId)
         .map((p) => ({
-          id: `voteB_${p.id}`,
+          id: `vote_${p.id}`,
           tone: "no",
           cost: "ACCUS",
           icon: "☞",
@@ -289,41 +245,8 @@ export function HandDock({
           sub: "ผู้ต้องสงสัย",
           playable: !busyAction,
           desc: `ลงคะแนนลับชี้ตัวว่า ${p.name} คือ Insider`,
-          onPlay: () => onAction("vote_b", { targetId: p.id }),
+          onPlay: () => onAction("cast_vote", { targetId: p.id }),
         }));
-    }
-  } else if (room.status === "voteB" && room.tieCandidates) {
-    useGrid2 = true;
-    promptText = `คะแนนโหวตเสมอกัน! ผู้ทายคำถูก (${guesser?.name ?? ""}) เป็นผู้ชี้ขาด`;
-    if (currentPlayerId === room.guesserId) {
-      cards = room.tieCandidates.map((cid) => {
-        const p = room.players.find((pl) => pl.id === cid);
-        return {
-          id: `tie_${cid}`,
-          tone: "no",
-          cost: "DECIDE",
-          icon: "⚖",
-          label: `ชี้ขาด ${p?.name ?? ""}`,
-          sub: "ตัดสินผล",
-          playable: !busyAction,
-          desc: `ใช้สิทธิ์ผู้ทายถูกตัดสินชี้ตัว ${p?.name ?? ""}`,
-          onPlay: () => onAction("tie_break", { targetId: cid }),
-        };
-      });
-    } else {
-      cards = [
-        {
-          id: "wait_tie",
-          tone: "neutral",
-          cost: "WAIT",
-          icon: "⚖",
-          label: `รอ ${guesser?.name ?? ""}`,
-          sub: "กำลังชี้ขาด",
-          playable: false,
-          desc: "รอผู้ทายคำถูกเลือกชี้ขาดระหว่างผู้ที่ได้คะแนนเท่ากัน",
-          onPlay: () => {},
-        },
-      ];
     }
   } else if (
     (room.status === "verdict" || room.status === "timeout") &&

@@ -44,8 +44,8 @@ export function TabletopArena({
       : WORD_BANK.filter((w) => w.deck === room.deck).length;
 
   const isVoteOrVerdict =
-    room.status === "voteA" ||
-    room.status === "voteB" ||
+    room.status === "vote" ||
+    room.status === "verdictSealed" ||
     room.status === "verdict" ||
     room.status === "timeout";
 

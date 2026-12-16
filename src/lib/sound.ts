@@ -11,7 +11,10 @@ export type SoundType =
   | "scratch"
   | "pin"
   | "reveal"
-  | "error";
+  | "error"
+  | "warning"
+  | "tick"
+  | "alarm";
 
 let audioCtx: AudioContext | null = null;
 let wakeLockSentinel: WakeLockSentinel | null = null;
@@ -35,8 +38,11 @@ export function unlockAudio(): void {
   }
 }
 
-export function vibrate(pattern: number | number[]): void {
-  if (typeof navigator === "undefined") return;
+export function vibrate(
+  pattern: number | number[],
+  enabled = true
+): void {
+  if (!enabled || typeof navigator === "undefined") return;
   try {
     if (navigator.vibrate) {
       navigator.vibrate(pattern);
@@ -73,6 +79,93 @@ export function playTactileSound(type: SoundType, enabled: boolean): void {
     unlockAudio();
     if (!audioCtx) return;
     const now = audioCtx.currentTime;
+
+    if (type === "shuffle") {
+      for (let i = 0; i < 4; i++) {
+        const sOsc = audioCtx.createOscillator();
+        const sGain = audioCtx.createGain();
+        const t = now + i * 0.045;
+        sOsc.type = "triangle";
+        sOsc.frequency.setValueAtTime(260 - i * 25, t);
+        sOsc.frequency.exponentialRampToValueAtTime(95, t + 0.04);
+        sGain.gain.setValueAtTime(0.07, t);
+        sGain.gain.exponentialRampToValueAtTime(0.001, t + 0.045);
+        sOsc.connect(sGain);
+        sGain.connect(audioCtx.destination);
+        sOsc.start(t);
+        sOsc.stop(t + 0.05);
+      }
+      return;
+    }
+
+    if (type === "chime") {
+      [523.25, 659.25, 783.99].forEach((freq, idx) => {
+        const o = audioCtx!.createOscillator();
+        const g = audioCtx!.createGain();
+        const t = now + idx * 0.08;
+        o.type = "sine";
+        o.frequency.setValueAtTime(freq, t);
+        g.gain.setValueAtTime(0.09, t);
+        g.gain.exponentialRampToValueAtTime(0.001, t + 0.35);
+        o.connect(g);
+        g.connect(audioCtx!.destination);
+        o.start(t);
+        o.stop(t + 0.36);
+      });
+      return;
+    }
+
+    if (type === "reveal") {
+      [329.63, 392.0, 523.25, 659.25].forEach((freq, i) => {
+        const o = audioCtx!.createOscillator();
+        const g = audioCtx!.createGain();
+        const t = now + i * 0.08;
+        o.type = "triangle";
+        o.frequency.setValueAtTime(freq, t);
+        g.gain.setValueAtTime(0.11, t);
+        g.gain.exponentialRampToValueAtTime(0.001, t + 0.38);
+        o.connect(g);
+        g.connect(audioCtx!.destination);
+        o.start(t);
+        o.stop(t + 0.4);
+      });
+      return;
+    }
+
+    if (type === "warning") {
+      [620, 620].forEach((freq, i) => {
+        const o = audioCtx!.createOscillator();
+        const g = audioCtx!.createGain();
+        const t = now + i * 0.14;
+        o.type = "triangle";
+        o.frequency.setValueAtTime(freq, t);
+        g.gain.setValueAtTime(0.11, t);
+        g.gain.exponentialRampToValueAtTime(0.001, t + 0.11);
+        o.connect(g);
+        g.connect(audioCtx!.destination);
+        o.start(t);
+        o.stop(t + 0.12);
+      });
+      return;
+    }
+
+    if (type === "alarm") {
+      [440, 349.23, 440, 349.23].forEach((freq, i) => {
+        const o = audioCtx!.createOscillator();
+        const g = audioCtx!.createGain();
+        const t = now + i * 0.14;
+        o.type = "sawtooth";
+        o.frequency.setValueAtTime(freq, t);
+        g.gain.setValueAtTime(0.09, t);
+        g.gain.exponentialRampToValueAtTime(0.001, t + 0.12);
+        o.connect(g);
+        g.connect(audioCtx!.destination);
+        o.start(t);
+        o.stop(t + 0.13);
+      });
+      return;
+    }
+
     const osc = audioCtx.createOscillator();
     const gain = audioCtx.createGain();
 
@@ -145,37 +238,6 @@ export function playTactileSound(type: SoundType, enabled: boolean): void {
       gain.connect(audioCtx.destination);
       osc.start(now);
       osc.stop(now + 0.055);
-    } else if (type === "shuffle") {
-      for (let i = 0; i < 4; i++) {
-        const sOsc = audioCtx.createOscillator();
-        const sGain = audioCtx.createGain();
-        const t = now + i * 0.045;
-        sOsc.type = "triangle";
-        sOsc.frequency.setValueAtTime(260 - i * 25, t);
-        sOsc.frequency.exponentialRampToValueAtTime(95, t + 0.04);
-        sGain.gain.setValueAtTime(0.07, t);
-        sGain.gain.exponentialRampToValueAtTime(0.001, t + 0.045);
-        sOsc.connect(sGain);
-        sGain.connect(audioCtx.destination);
-        sOsc.start(t);
-        sOsc.stop(t + 0.05);
-      }
-      return;
-    } else if (type === "chime") {
-      [523.25, 659.25, 783.99].forEach((freq, idx) => {
-        const o = audioCtx!.createOscillator();
-        const g = audioCtx!.createGain();
-        const t = now + idx * 0.08;
-        o.type = "sine";
-        o.frequency.setValueAtTime(freq, t);
-        g.gain.setValueAtTime(0.09, t);
-        g.gain.exponentialRampToValueAtTime(0.001, t + 0.35);
-        o.connect(g);
-        g.connect(audioCtx!.destination);
-        o.start(t);
-        o.stop(t + 0.36);
-      });
-      return;
     } else if (type === "lock") {
       osc.type = "sawtooth";
       osc.frequency.setValueAtTime(140, now);
@@ -206,21 +268,15 @@ export function playTactileSound(type: SoundType, enabled: boolean): void {
       gain.connect(audioCtx.destination);
       osc.start(now);
       osc.stop(now + 0.11);
-    } else if (type === "reveal") {
-      [329.63, 392.0, 523.25].forEach((freq, i) => {
-        const o = audioCtx!.createOscillator();
-        const g = audioCtx!.createGain();
-        const t = now + i * 0.08;
-        o.type = "triangle";
-        o.frequency.setValueAtTime(freq, t);
-        g.gain.setValueAtTime(0.09, t);
-        g.gain.exponentialRampToValueAtTime(0.001, t + 0.36);
-        o.connect(g);
-        g.connect(audioCtx!.destination);
-        o.start(t);
-        o.stop(t + 0.38);
-      });
-      return;
+    } else if (type === "tick") {
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(880, now);
+      gain.gain.setValueAtTime(0.07, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start(now);
+      osc.stop(now + 0.065);
     }
   } catch {
     // Ignore audio context errors when blocked

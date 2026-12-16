@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { useRouter } from "next/navigation";
+import QRCode from "qrcode";
 import { DECK_LABELS } from "@/data/words";
 import {
   getEligibleKickVoterIds,
@@ -15,6 +16,7 @@ import { SoftSpotlight, type SpotlightStep } from "@/components/SoftSpotlight";
 import type {
   AnswerType,
   PublicRoomState,
+  Role,
   SecretRevealResponse,
 } from "@/lib/types";
 
@@ -28,17 +30,23 @@ interface GameplayTabletopProps {
   isHost: boolean;
   busyAction: boolean;
   soundEnabled: boolean;
+  hapticsEnabled?: boolean;
+  tableAudioOnly?: boolean;
   trainingEnabled: boolean;
   pickingGuesser: boolean;
   depressedKey: string | null;
   privateMemos: Record<string, "suspect" | "cleared">;
+  timerAlertPulse?: boolean;
   error: string | null;
   onToggleSound: () => void;
+  onToggleHaptics?: () => void;
+  onToggleTableAudio?: () => void;
   onToggleTraining: () => void;
   onDisableTraining: () => void;
   onCycleMemo: (playerId: string) => void;
   onSetPickingGuesser: (val: boolean) => void;
   onAction: (action: string, extra?: Record<string, unknown>) => void;
+  onLeaveGame?: () => void;
 }
 
 const RING_CIRC = 2 * Math.PI * 65;
@@ -61,6 +69,25 @@ function getArcTransform(idx: number, total: number): { y: number; rot: number }
   };
 }
 
+function roleLabel(role: Role): { text: string; tone: string } {
+  if (role === "master") {
+    return {
+      text: "👑 Master",
+      tone: "bg-brass/25 border-brass/70 text-[#7A5311]",
+    };
+  }
+  if (role === "insider") {
+    return {
+      text: "👁️ Insider",
+      tone: "bg-crimson/15 border-crimson/65 text-crimson",
+    };
+  }
+  return {
+    text: "🔍 ชาวบ้าน",
+    tone: "bg-ink/10 border-ink/20 text-ink-soft",
+  };
+}
+
 export function GameplayTabletop({
   room,
   currentPlayerId,
@@ -71,22 +98,29 @@ export function GameplayTabletop({
   isHost,
   busyAction,
   soundEnabled,
+  hapticsEnabled = true,
+  tableAudioOnly = false,
   trainingEnabled,
   pickingGuesser,
   depressedKey,
   privateMemos,
+  timerAlertPulse = false,
   error,
   onToggleSound,
+  onToggleHaptics,
+  onToggleTableAudio,
   onToggleTraining,
   onDisableTraining,
   onCycleMemo,
   onSetPickingGuesser,
   onAction,
+  onLeaveGame,
 }: GameplayTabletopProps) {
   const router = useRouter();
 
-  // Hold-to-Peek & Card Animations
+  // Peek modes & Card Animations
   const [holdingPeek, setHoldingPeek] = useState(false);
+  const [tapPeekMode, setTapPeekMode] = useState(false);
   const [hasPeekedRole, setHasPeekedRole] = useState(false);
   const [lockShaking, setLockShaking] = useState(false);
   const [roleCardShaking, setRoleCardShaking] = useState(false);
@@ -98,14 +132,18 @@ export function GameplayTabletop({
   const [evidenceSheetOpen, setEvidenceSheetOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [rulesOpen, setRulesOpen] = useState(false);
+  const [shareModalOpen, setShareModalOpen] = useState(false);
+  const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
+  const [inviteUrl, setInviteUrl] = useState("");
+  const [modalCopied, setModalCopied] = useState(false);
   const [confirmExitOpen, setConfirmExitOpen] = useState(false);
   const [pickingKickTarget, setPickingKickTarget] = useState(false);
   const [toastText, setToastText] = useState<string | null>(null);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const tapPeekTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  // Vote pre-confirm selections
-  const [v1Choice, setV1Choice] = useState<"suspect" | "clear" | null>(null);
-  const [v2TargetId, setV2TargetId] = useState<string | null>(null);
+  // Vote pre-confirm selection
+  const [voteTargetId, setVoteTargetId] = useState<string | null>(null);
 
   // Floating Stamp Feedback
   const [floatingStamp, setFloatingStamp] = useState<{
@@ -124,7 +162,7 @@ export function GameplayTabletop({
 
   const prevSignalNumRef = useRef<number>(room.lastSignal?.num ?? 0);
   const prevStatusRef = useRef(room.status);
-  const criticalHapticRef = useRef(false);
+  const prevWordVersionRef = useRef<number>(room.wordVersion ?? 1);
   const trainingEnabledRef = useRef(trainingEnabled);
   trainingEnabledRef.current = trainingEnabled;
 
@@ -134,17 +172,18 @@ export function GameplayTabletop({
   const isRoleReveal = room.status === "roleReveal";
   const isPhase1 = room.status === "phase1";
   const isPhase2 = room.status === "phase2";
-  const isVoteA = room.status === "voteA";
-  const isVoteB = room.status === "voteB";
+  const isVote = room.status === "vote";
+  const isVerdictSealed = room.status === "verdictSealed";
   const isVerdict = room.status === "verdict" || room.status === "timeout";
 
+  const isSecretLoaded = Boolean(secret);
   const role = secret?.role ?? "commoner";
-  const canPeekWord = role === "master" || role === "insider";
+  const canPeekWord = isSecretLoaded && (role === "master" || role === "insider");
 
   function showToast(msg: string) {
     setToastText(msg);
     if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
-    toastTimerRef.current = setTimeout(() => setToastText(null), 2200);
+    toastTimerRef.current = setTimeout(() => setToastText(null), 2600);
   }
 
   useEffect(() => {
@@ -154,49 +193,79 @@ export function GameplayTabletop({
     return () => {
       window.removeEventListener("resize", updateVp);
       if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+      if (tapPeekTimerRef.current) clearTimeout(tapPeekTimerRef.current);
     };
   }, []);
 
-  // Reset per-phase local states & trigger dramatic verdict flip
+  // Prepare invite QR when Share modal opens
+  useEffect(() => {
+    if (!shareModalOpen || typeof window === "undefined") return;
+    const url = `${window.location.origin}/room/${room.code}`;
+    setInviteUrl(url);
+    QRCode.toDataURL(url, {
+      width: 220,
+      margin: 2,
+      color: { dark: "#1C1917", light: "#FAF6EE" },
+    })
+      .then((dataUrl) => setQrDataUrl(dataUrl))
+      .catch(() => {});
+  }, [shareModalOpen, room.code]);
+
+  // Escape key closes open modals
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      if (rulesOpen) setRulesOpen(false);
+      else if (shareModalOpen) setShareModalOpen(false);
+      else if (confirmExitOpen) setConfirmExitOpen(false);
+      else if (pickingKickTarget) setPickingKickTarget(false);
+      else if (evidenceSheetOpen) setEvidenceSheetOpen(false);
+      else if (menuOpen) setMenuOpen(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [
+    rulesOpen,
+    shareModalOpen,
+    confirmExitOpen,
+    pickingKickTarget,
+    evidenceSheetOpen,
+    menuOpen,
+  ]);
+
+  // Reset per-phase local states & handle Master-authorized verdict reveal
   useEffect(() => {
     setHoldingPeek(false);
+    if (tapPeekTimerRef.current) clearTimeout(tapPeekTimerRef.current);
     setCoachStep(0);
     setCoachDismissedPhase(false);
     setDismissedCoachKeys({});
     setEvidenceSheetOpen(false);
     setMenuOpen(false);
-    criticalHapticRef.current = false;
 
     if (room.status === "roleReveal") {
       setHasPeekedRole(false);
       setCircledClues({});
-      setV1Choice(null);
-      setV2TargetId(null);
+      setVoteTargetId(null);
       setVerdictRevealed(false);
       setCoachCompletedRound(false);
     } else if (room.status === "phase1") {
       setCircledClues({});
-      setV1Choice(null);
-      setV2TargetId(null);
+      setVoteTargetId(null);
       setVerdictRevealed(false);
     } else if (room.status === "phase2") {
       setHourglassFlipped(true);
-    } else if (room.status === "voteA") {
-      setV1Choice(null);
-      setV2TargetId(null);
-    } else if (room.status === "voteB") {
-      setV2TargetId(null);
+    } else if (room.status === "vote") {
+      setVoteTargetId(null);
+    } else if (room.status === "verdictSealed") {
+      setVerdictRevealed(false);
     } else if (room.status === "verdict" || room.status === "timeout") {
       if (trainingEnabledRef.current) setCoachCompletedRound(true);
       setVerdictRevealed(false);
-      const t = setTimeout(() => setVerdictRevealed(true), 160);
+      const t = setTimeout(() => setVerdictRevealed(true), 120);
       return () => clearTimeout(t);
     }
   }, [room.caseNumber, room.status]);
-
-  useEffect(() => {
-    if (room.tieCandidates) setV2TargetId(null);
-  }, [room.tieCandidates]);
 
   useEffect(() => {
     if (trainingEnabled) {
@@ -204,6 +273,22 @@ export function GameplayTabletop({
       setDismissedCoachKeys({});
     }
   }, [trainingEnabled]);
+
+  // Notify Insider when Master skips word
+  useEffect(() => {
+    const nextVer = room.wordVersion ?? 1;
+    if (
+      nextVer > prevWordVersionRef.current &&
+      prevWordVersionRef.current > 0 &&
+      room.skipUsed &&
+      secret?.role === "insider"
+    ) {
+      playTactileSound("warning", soundEnabled);
+      vibrate([50, 40, 50], hapticsEnabled);
+      showToast("↻ Master เปลี่ยนคำลับใหม่แล้ว! กดแง้มดูคำใหม่ด้วย");
+    }
+    prevWordVersionRef.current = nextVer;
+  }, [room.wordVersion, room.skipUsed, secret?.role, soundEnabled, hapticsEnabled]);
 
   // Floating stamp + advance training step when Master stamps
   useEffect(() => {
@@ -228,73 +313,99 @@ export function GameplayTabletop({
   useEffect(() => {
     if (prevStatusRef.current === "roleReveal" && room.status === "phase1") {
       playTactileSound("chime", soundEnabled);
-      vibrate(20);
+      vibrate(20, hapticsEnabled);
     }
     if (prevStatusRef.current === "phase1" && room.status === "phase2") {
       playTactileSound("chime", soundEnabled);
-      vibrate([20, 40, 20]);
+      vibrate([20, 40, 20], hapticsEnabled);
+    }
+    if (prevStatusRef.current === "phase2" && room.status === "vote") {
+      playTactileSound("chime", soundEnabled);
+      vibrate([30, 40, 30], hapticsEnabled);
     }
     if (
       prevStatusRef.current !== room.status &&
       (room.status === "verdict" || room.status === "timeout")
     ) {
       playTactileSound("reveal", soundEnabled);
-      vibrate([25, 40, 25]);
+      vibrate([30, 45, 30], hapticsEnabled);
     }
     prevStatusRef.current = room.status;
-  }, [room.status, soundEnabled]);
+  }, [room.status, soundEnabled, hapticsEnabled]);
 
   const phase1Total = room.phase1DurationSec || 300;
-  const totalSec = isPhase1 ? phase1Total : Math.max(1, room.phase2DurationSec);
+  const phase2Total = Math.max(
+    1,
+    room.phase2BaseDurationSec || room.phase2DurationSec || 120
+  );
+  const voteTotal = Math.max(1, room.voteDurationSec ?? 60);
+
+  const totalSec = isPhase1
+    ? phase1Total
+    : isPhase2
+    ? phase2Total
+    : isVote
+    ? voteTotal
+    : 1;
+
   const progressRatio =
-    isPhase1 || isPhase2
+    isPhase1 || isPhase2 || isVote
       ? Math.max(0, Math.min(1, remainingSec / totalSec))
       : 0;
   const dashOffset = RING_CIRC * (1 - progressRatio);
   const pct = Math.round(progressRatio * 100);
 
+  const isPhase1Paused = isPhase1 && room.phase1PausedAt != null;
   const isPhase2Paused = isPhase2 && room.phase2PausedAt != null;
-  const isCritical =
-    (isPhase2 && remainingSec <= 20) ||
-    (isPhase1 && remainingSec > 0 && remainingSec <= 60);
-  const isTimerPaused =
-    (!isPhase1 && !isPhase2) || isPhase2Paused || remainingSec <= 0;
+  const isPhase2Expired = isPhase2 && remainingSec <= 0;
+  const isVoteExpired = isVote && (remainingSec <= 0 || Boolean(room.voteTimedOut));
 
-  // One-shot haptic alert when entering critical time
-  useEffect(() => {
-    if (isCritical && !criticalHapticRef.current) {
-      criticalHapticRef.current = true;
-      vibrate([30, 50, 30]);
-    }
-  }, [isCritical]);
+  const isCritical =
+    (isPhase1 && remainingSec > 0 && remainingSec <= 60) ||
+    (isPhase2 && remainingSec <= 30) ||
+    (isVote && remainingSec <= 15);
+  const isTimerPaused =
+    (!isPhase1 && !isPhase2 && !isVote) ||
+    isPhase1Paused ||
+    isPhase2Paused ||
+    remainingSec <= 0;
 
   const phaseLabel = isRoleReveal
     ? "เปิดไพ่บทบาท"
     : isPhase1
     ? "ช่วงที่ 1 // สืบหาคำลับ"
     : isPhase2
-    ? "ช่วงที่ 2 // สอบสวนจับผิด"
-    : isVoteA
-    ? "โหวต 1 // ตัดสินผู้ทายถูก"
-    : isVoteB
-    ? "โหวต 2 // ชี้ตัว INSIDER"
+    ? isPhase2Expired
+      ? "ช่วงที่ 2 // หมดเวลาเจรจา"
+      : "ช่วงที่ 2 // เจรจาจับผิด"
+    : isVote
+    ? isVoteExpired
+      ? "โหวต // หมดเวลาโหวต!"
+      : "โหวต // ชี้ตัว INSIDER"
+    : isVerdictSealed
+    ? "ปิดหีบโหวต // รอ Master เปิดเฉลย"
     : "VERDICT // เฉลยคดี";
 
   const phasePillTone =
-    isRoleReveal || isVerdict
+    isRoleReveal || isVerdict || isVerdictSealed
       ? "bg-brass/25 border-brass text-brass-light"
-      : isPhase2 || isVoteA || isVoteB
+      : isPhase2 || isVote
       ? "bg-crimson/30 border-crimson/75 text-brass-light"
       : "bg-black/45 border-brass/35 text-brass-light";
 
   const roleReadyIds = room.roleReadyIds ?? [];
   const isSelfRoleReady = roleReadyIds.includes(currentPlayerId);
+  const unreadyPlayers = room.players.filter((p) => !roleReadyIds.includes(p.id));
+
   const readyToVoteIds = room.readyToVoteIds ?? [];
   const isSelfReadyVote = readyToVoteIds.includes(currentPlayerId);
-  const nonMasterCount = Math.max(
-    1,
-    room.players.filter((p) => !p.isBot && p.id !== room.masterId).length
+  const nonMasterHumans = room.players.filter(
+    (p) => !p.isBot && p.id !== room.masterId
   );
+  const nonMasterCount = Math.max(1, nonMasterHumans.length);
+  const readyVoteNames = room.players
+    .filter((p) => readyToVoteIds.includes(p.id))
+    .map((p) => p.name);
 
   const pingActive = Boolean(
     room.pingedPlayerId && nowMs < room.pingExpiresAt
@@ -329,7 +440,6 @@ export function GameplayTabletop({
       nowMs - room.systemNoticeAt < 15_000
   );
 
-  const masterPlayer = room.players.find((p) => p.id === room.masterId);
   const guesser = room.players.find((p) => p.id === room.guesserId);
 
   let insiderIdRevealed: string | null = null;
@@ -344,19 +454,17 @@ export function GameplayTabletop({
       : null;
   }
 
-  const revealedWord = room.verdict?.word ?? secret?.word ?? "—";
-  const hasVotedA = room.voteASubmittedIds.includes(currentPlayerId);
-  const hasVotedB = room.voteBSubmittedIds.includes(currentPlayerId);
+  const revealedWord =
+    room.verdict?.word ?? room.sealedVerdict?.word ?? secret?.word ?? "—";
+  const hasVoted = room.voteSubmittedIds.includes(currentPlayerId);
+  const pendingVoters = room.players.filter(
+    (p) => !room.voteSubmittedIds.includes(p.id)
+  );
 
-  const vote2Candidates = room.tieCandidates
-    ? room.players.filter((p) => room.tieCandidates?.includes(p.id))
-    : room.players.filter(
-        (p) => p.id !== room.masterId && p.id !== room.guesserId
-      );
-  const selectedV2Candidate = vote2Candidates.find((p) => p.id === v2TargetId);
-  const canPickV2 =
-    isVoteB &&
-    (room.tieCandidates ? currentPlayerId === room.guesserId : !hasVotedB);
+  // Single-phase Vote candidates: everyone except Master (Guesser included!)
+  const voteCandidates = room.players.filter((p) => p.id !== room.masterId);
+  const selectedVoteCandidate = voteCandidates.find((p) => p.id === voteTargetId);
+  const canPickVote = isVote && !hasVoted;
 
   function finishTrainingAutoDisable() {
     if (coachCompletedRound && trainingEnabled) {
@@ -366,13 +474,46 @@ export function GameplayTabletop({
     }
   }
 
-  // Hold-to-Peek handlers
-  function startHoldPeek(mode: "role" | "secret", e?: React.PointerEvent) {
+  function triggerTapAutoPeek(mode: "role" | "secret") {
+    if (!isSecretLoaded) {
+      showToast("⏳ กำลังโหลดข้อมูลบทบาท กรุณารอสักครู่...");
+      return;
+    }
     if (mode === "secret" && !canPeekWord) {
       setLockShaking(false);
       requestAnimationFrame(() => setLockShaking(true));
       playTactileSound("lock", soundEnabled);
-      vibrate([25, 25, 25]);
+      vibrate([25, 25, 25], hapticsEnabled);
+      showToast("🔒 ชาวบ้านไม่สามารถเปิดดูคำลับได้");
+      return;
+    }
+    if (tapPeekTimerRef.current) clearTimeout(tapPeekTimerRef.current);
+    setHoldingPeek(true);
+    if (mode === "role" && !hasPeekedRole) {
+      setHasPeekedRole(true);
+    }
+    playTactileSound("flip", soundEnabled);
+    vibrate(10, hapticsEnabled);
+    tapPeekTimerRef.current = setTimeout(() => {
+      setHoldingPeek(false);
+    }, 3000);
+  }
+
+  // Hold-to-Peek handlers
+  function startHoldPeek(mode: "role" | "secret", e?: React.PointerEvent) {
+    if (tapPeekMode) {
+      triggerTapAutoPeek(mode);
+      return;
+    }
+    if (!isSecretLoaded) {
+      showToast("⏳ กำลังโหลดข้อมูลบทบาท กรุณารอสักครู่...");
+      return;
+    }
+    if (mode === "secret" && !canPeekWord) {
+      setLockShaking(false);
+      requestAnimationFrame(() => setLockShaking(true));
+      playTactileSound("lock", soundEnabled);
+      vibrate([25, 25, 25], hapticsEnabled);
       showToast("🔒 ชาวบ้านไม่สามารถเปิดดูคำลับได้");
       return;
     }
@@ -388,7 +529,6 @@ export function GameplayTabletop({
       if (!hasPeekedRole) {
         setHasPeekedRole(true);
       } else if (trainingEnabled && !coachDismissedPhase) {
-        // Already saw step 2/2 before peeking again; don't re-pop it on release
         setDismissedCoachKeys((prev) =>
           prev["roleReveal:1"] ? prev : { ...prev, "roleReveal:1": true }
         );
@@ -413,10 +553,11 @@ export function GameplayTabletop({
       }
     }
     playTactileSound("flip", soundEnabled);
-    vibrate(10);
+    vibrate(10, hapticsEnabled);
   }
 
   function endHoldPeek(_mode?: "role" | "secret") {
+    if (tapPeekMode) return;
     if (!holdingPeek) return;
     setHoldingPeek(false);
   }
@@ -427,41 +568,36 @@ export function GameplayTabletop({
       setRoleCardShaking(false);
       requestAnimationFrame(() => setRoleCardShaking(true));
       playTactileSound("lock", soundEnabled);
-      vibrate([30, 30, 30]);
+      vibrate([30, 30, 30], hapticsEnabled);
       showToast("กรุณากดค้างที่ไพ่เพื่อแง้มดูบทบาทก่อน!");
       return;
     }
     setHoldingPeek(false);
     playTactileSound("stamp", soundEnabled);
-    vibrate(18);
+    vibrate(18, hapticsEnabled);
     onAction("confirm_role_ready");
   }
 
   function handleToggleClueCircle(num: number) {
     setCircledClues((prev) => ({ ...prev, [num]: !prev[num] }));
     playTactileSound("scratch", soundEnabled);
-    vibrate(10);
-    if (trainingEnabled && !coachDismissedPhase && isPhase2 && coachStep <= 1 && !evidenceSheetOpen) {
+    vibrate(10, hapticsEnabled);
+    if (
+      trainingEnabled &&
+      !coachDismissedPhase &&
+      isPhase2 &&
+      coachStep <= 1 &&
+      !evidenceSheetOpen
+    ) {
       setCoachStep(2);
     }
   }
 
-  function handleConfirmVoteA() {
-    if (!v1Choice || hasVotedA || busyAction) return;
+  function handleConfirmVote() {
+    if (!voteTargetId || !canPickVote || busyAction) return;
     playTactileSound("stamp", soundEnabled);
-    vibrate(18);
-    onAction("vote_a", { suspect: v1Choice === "suspect" });
-  }
-
-  function handleConfirmVoteB() {
-    if (!v2TargetId || !canPickV2 || busyAction) return;
-    playTactileSound("stamp", soundEnabled);
-    vibrate(18);
-    if (room.tieCandidates) {
-      onAction("tie_break", { targetId: v2TargetId });
-    } else {
-      onAction("vote_b", { targetId: v2TargetId });
-    }
+    vibrate(18, hapticsEnabled);
+    onAction("cast_vote", { targetId: voteTargetId });
   }
 
   function handleRequestExit() {
@@ -469,8 +605,14 @@ export function GameplayTabletop({
     if (isVerdict) {
       finishTrainingAutoDisable();
       playTactileSound("flip", soundEnabled);
-      if (isHost) onAction("return_lobby");
-      else router.push("/");
+      if (isHost) {
+        onAction("return_lobby");
+      } else if (onLeaveGame) {
+        onLeaveGame();
+      } else {
+        onAction("leave_room");
+        router.push("/");
+      }
       return;
     }
     playTactileSound("card", soundEnabled);
@@ -484,6 +626,7 @@ export function GameplayTabletop({
       rulesOpen ||
       pickingGuesser ||
       menuOpen ||
+      shareModalOpen ||
       confirmExitOpen ||
       evidenceSheetOpen ||
       pickingKickTarget
@@ -498,14 +641,14 @@ export function GameplayTabletop({
           key: "roleReveal:0",
           selector: '[data-coach-target="role-card"]',
           badge: "ฝึกสอน 1/2",
-          title: "กดค้างเพื่อแง้มดูบทบาท",
+          title: "แง้มดูบทบาทของคุณ",
           desc: "กดค้างที่ไพ่เพื่อดูว่าเป็น Master, Insider หรือชาวบ้าน (ปล่อยมือไพ่จะคว่ำทันที)",
           hasNext: false,
         };
       }
       const mission1Line =
         role === "master"
-          ? "คุณคือ 👑 Master: รู้คำลับ รอตอบ ใช่/ไม่ใช่/ไม่รู้"
+          ? "คุณคือ 👑 Master: รู้คำลับ คุมเวลา และเปิดเฉลย"
           : role === "insider"
           ? "คุณคือ 👁️ Insider: แอบรู้คำลับ เนียนใบ้ให้เพื่อนทายถูก"
           : "คุณคือ 🔍 ชาวบ้าน: ช่วยกันถามหาคำลับและจับผิดไส้ศึก";
@@ -552,7 +695,7 @@ export function GameplayTabletop({
           selector: '[data-coach-target="word-found"]',
           badge: "ฝึกสอน 3/3",
           title: "มีคนทายคำลับถูกแล้ว!",
-          desc: "เมื่อมีคนพูดคำลับถูกในวง กดปุ่มนี้เพื่อเลือกชื่อผู้ทายและพลิกนาฬิกา",
+          desc: "เมื่อมีคนพูดคำลับถูกในวง กดปุ่มนี้เพื่อเลือกชื่อผู้ทายและเข้าช่วงเจรจา",
           hasNext: false,
         };
       }
@@ -574,8 +717,8 @@ export function GameplayTabletop({
             ? '[data-coach-target="timer-desktop"]'
             : '[data-coach-target="timer-mobile"]',
           badge: "ฝึกสอน 1/4",
-          title: "นาฬิกาพลิกกลับแล้ว!",
-          desc: "เวลาสอบสวนจับผิดจะเท่ากับเวลาที่ใช้ทายคำใน Phase 1",
+          title: "ช่วงเจรจาจับผิด",
+          desc: "ถกเถียงจับพิรุธในวง! Master เพิ่มเวลา (+30 วิ/+1 นาที) และกดยืนยันเข้าโหวตได้",
           hasNext: true,
         };
       }
@@ -603,13 +746,13 @@ export function GameplayTabletop({
           hasNext: true,
         };
       }
-      if (isMaster || isHost) {
+      if (isMaster) {
         return {
-          key: "phase2:3:host",
+          key: "phase2:3:master",
           selector: '[data-coach-target="start-vote"]',
           badge: "ฝึกสอน 4/4",
-          title: "พร้อมลงคะแนนโหวต",
-          desc: "คุยจับผิดเสร็จแล้ว กดปุ่มนี้เพื่อเข้าสู่โหวต 1",
+          title: "ยืนยันเข้าสู่ Phase Vote",
+          desc: "เมื่อวงคุยเสร็จแล้ว Master กดปุ่มนี้เพื่อเปิดให้ทุกคนโหวตพร้อมกัน",
           hasNext: false,
         };
       }
@@ -618,33 +761,29 @@ export function GameplayTabletop({
         selector: '[data-coach-target="ready-vote"]',
         badge: "ฝึกสอน 4/4",
         title: "ส่งสัญญาณพร้อมโหวต",
-        desc: "คุยจับผิดเสร็จแล้ว กดปุ่มนี้เพื่อส่งสัญญาณให้ Master/Host เปิดโหวต",
+        desc: "คุยจับผิดเสร็จแล้ว กดปุ่มนี้เพื่อบอก Master ว่าพร้อมโหวตแล้ว",
         hasNext: false,
       };
     }
 
-    if (isVoteA && !hasVotedA) {
+    if (isVote && canPickVote) {
       return {
-        key: "voteA:0",
-        selector: '[data-coach-target="v1-ballots"]',
-        badge: "ฝึกสอน • โหวต 1",
-        title: "โหวต 1: ตัดสินผู้ทายถูก",
-        desc: "สงสัยว่าผู้ทายถูกเป็น Insider หรือไม่? ถ้าเสียงส่วนใหญ่สงสัยจะเปิดไพ่เฉลยทันที",
+        key: "vote:0",
+        selector: '[data-coach-target="vote-grid"]',
+        badge: "ฝึกสอน • โหวต",
+        title: "โหวตชี้ตัว INSIDER (รอบเดียว)",
+        desc: "เลือกผู้ต้องสงสัยได้ทุกคนยกเว้น Master และตัวเอง หากคะแนนเท่ากัน Insider ชนะ!",
         hasNext: false,
       };
     }
 
-    if (isVoteB && canPickV2) {
+    if (isVerdictSealed && isMaster) {
       return {
-        key: "voteB:0",
-        selector: '[data-coach-target="v2-grid"]',
-        badge: "ฝึกสอน • โหวต 2",
-        title: room.tieCandidates
-          ? "โหวตชี้ขาดกรณีคะแนนเสมอ!"
-          : "โหวต 2: ชี้ตัว INSIDER",
-        desc: room.tieCandidates
-          ? "คุณเป็นผู้ทายถูก! แตะเลือก 1 คนจากผู้ที่ได้คะแนนเท่ากันเพื่อปิดคดี"
-          : "ผู้ทายถูกรอดแล้ว! แตะเลือกผู้ต้องสงสัยที่คิดว่าเป็น Insider ตัวจริง (ห้ามโหวตตัวเอง)",
+        key: "verdictSealed:0",
+        selector: '[data-coach-target="reveal-verdict-btn"]',
+        badge: "ฝึกสอน • เปิดเฉลย",
+        title: "นับถอยหลังแล้วกดเปิดไพ่!",
+        desc: "ทุกคนเห็นผลโหวตแล้ว กดปุ่มนี้เมื่อพร้อมเปิดการ์ดเฉลยพร้อมกันทั้งวง",
         hasNext: false,
       };
     }
@@ -747,43 +886,54 @@ export function GameplayTabletop({
     ));
   }
 
-  const revealMeta =
-    role === "master"
-      ? {
-          en: "MASTER",
-          th: "ผู้กุมคำลับ",
-          icon: "👑",
-          frontCls: "bg-gradient-to-b from-[#FAF6EE] to-[#EADEC8] text-ink border-brass",
-          slipCls: "bg-[#230E12] border-brass/55 text-brass-light",
-          wLbl: "คำลับประจำรอบ",
-          wVal: secret?.word ?? "...",
-        }
-      : role === "insider"
-      ? {
-          en: "INSIDER",
-          th: "ไส้ศึกแฝงตัว",
-          icon: "👁️",
-          frontCls:
-            "bg-gradient-to-br from-[#B81D2B] via-[#630D16] to-[#1A080C] text-ivory border-brass",
-          slipCls: "bg-black/45 border-brass/55 text-brass-light",
-          wLbl: "คำลับที่คุณแอบรู้",
-          wVal: secret?.word ?? "...",
-        }
-      : {
-          en: "COMMONER",
-          th: "ชาวบ้านผู้สืบสวน",
-          icon: "🔍",
-          frontCls: "bg-gradient-to-b from-[#F8F4EC] to-[#E3DDD2] text-ink border-[#8A8177]",
-          slipCls: "bg-ink/10 border-ink/15 text-ink-soft",
-          wLbl: "คำลับประจำรอบ",
-          wVal: "??? (ยังไม่รู้)",
-        };
+  const revealMeta = !isSecretLoaded
+    ? {
+        en: "LOADING...",
+        th: "กำลังรับไพ่บทบาท",
+        icon: "⏳",
+        frontCls: "bg-gradient-to-b from-[#FAF6EE] to-[#EADEC8] text-ink border-brass",
+        slipCls: "bg-ink/10 border-ink/15 text-ink-soft",
+        wLbl: "กำลังเชื่อมต่อเซิร์ฟเวอร์",
+        wVal: "...",
+      }
+    : role === "master"
+    ? {
+        en: "MASTER",
+        th: "ผู้กุมคำลับ",
+        icon: "👑",
+        frontCls: "bg-gradient-to-b from-[#FAF6EE] to-[#EADEC8] text-ink border-brass",
+        slipCls: "bg-[#230E12] border-brass/55 text-brass-light",
+        wLbl: "คำลับประจำรอบ",
+        wVal: secret?.word ?? "...",
+      }
+    : role === "insider"
+    ? {
+        en: "INSIDER",
+        th: "ไส้ศึกแฝงตัว",
+        icon: "👁️",
+        frontCls:
+          "bg-gradient-to-br from-[#B81D2B] via-[#630D16] to-[#1A080C] text-ivory border-brass",
+        slipCls: "bg-black/45 border-brass/55 text-brass-light",
+        wLbl: "คำลับที่คุณแอบรู้",
+        wVal: secret?.word ?? "...",
+      }
+    : {
+        en: "COMMONER",
+        th: "ชาวบ้านผู้สืบสวน",
+        icon: "🔍",
+        frontCls: "bg-gradient-to-b from-[#F8F4EC] to-[#E3DDD2] text-ink border-[#8A8177]",
+        slipCls: "bg-ink/10 border-ink/15 text-ink-soft",
+        wLbl: "คำลับประจำรอบ",
+        wVal: "??? (ยังไม่รู้)",
+      };
+
+  const scoreboard = room.scoreboard ?? { citizens: 0, insider: 0, timeout: 0 };
 
   return (
     <div
       className={`relative w-full h-[100dvh] table-felt text-ivory font-body flex flex-col overflow-hidden transition-shadow duration-300 ${
-        isPhase2 ? "phase2-rim" : ""
-      }`}
+        isPhase2 || isVote ? "phase2-rim" : ""
+      } ${timerAlertPulse ? "ring-4 ring-inset ring-crimson animate-pulse" : ""}`}
     >
       <div className="relative z-[5] w-full h-full max-w-7xl mx-auto px-3 desk:px-5 pt-safe pb-safe flex flex-col justify-between gap-2 min-h-0">
         {/* ================================================================
@@ -818,12 +968,12 @@ export function GameplayTabletop({
             </button>
 
             {/* Desktop Inline Tools (>= 900px) */}
-            <div className="hidden desk:flex items-center gap-2 shrink-0">
+            <div className="hidden desk:flex items-center gap-1.5 shrink-0">
               <button
                 type="button"
                 disabled={busyAction}
                 onClick={handleRequestExit}
-                className="px-3 py-1.5 rounded-full bg-black/45 border border-brass/35 text-xs font-heading font-semibold text-ivory hover:border-brass disabled:opacity-50"
+                className="px-2.5 py-1.5 rounded-full bg-black/45 border border-brass/35 text-xs font-heading font-semibold text-ivory hover:border-brass disabled:opacity-50"
               >
                 ← {isHost && isVerdict ? "Lobby" : "ออก"}
               </button>
@@ -832,9 +982,21 @@ export function GameplayTabletop({
                 type="button"
                 onClick={() => {
                   playTactileSound("card", soundEnabled);
+                  setShareModalOpen(true);
+                }}
+                className="px-2.5 py-1.5 rounded-full bg-black/45 border border-brass/35 text-xs font-mono font-bold text-brass-light hover:border-brass"
+                title="แชร์ลิงก์และ QR เชิญเพื่อนเพิ่ม"
+              >
+                QR เชิญเพื่อน
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  playTactileSound("card", soundEnabled);
                   onToggleTraining();
                 }}
-                className={`px-3 py-1.5 rounded-full bg-black/45 border text-xs font-heading font-semibold ${
+                className={`px-2.5 py-1.5 rounded-full bg-black/45 border text-xs font-heading font-semibold ${
                   trainingEnabled
                     ? "border-brass text-brass-light"
                     : "border-brass/30 text-ivory/55"
@@ -854,7 +1016,7 @@ export function GameplayTabletop({
                   setPickingKickTarget(true);
                   playTactileSound("flip", soundEnabled);
                 }}
-                className="px-3 py-1.5 rounded-full bg-crimson/15 border border-crimson/50 text-xs font-heading font-semibold text-red-200 hover:bg-crimson/25 disabled:opacity-45"
+                className="px-2.5 py-1.5 rounded-full bg-crimson/15 border border-crimson/50 text-xs font-heading font-semibold text-red-200 hover:bg-crimson/25 disabled:opacity-45"
                 title={
                   kickableTargets.length === 0
                     ? "ไม่มีผู้เล่นที่สามารถโหวตเตะได้"
@@ -870,12 +1032,25 @@ export function GameplayTabletop({
                   playTactileSound("flip", !soundEnabled);
                   onToggleSound();
                 }}
-                className={`px-3 py-1.5 rounded-full bg-black/45 border border-brass/35 text-xs font-heading font-semibold ${
+                className={`px-2.5 py-1.5 rounded-full bg-black/45 border border-brass/35 text-xs font-heading font-semibold ${
                   soundEnabled ? "text-brass-light" : "text-ivory/55"
                 }`}
               >
-                {soundEnabled ? "🔊 เสียง ON" : "🔇 เสียง OFF"}
+                {soundEnabled ? "🔊 เสียง" : "🔇 ปิดเสียง"}
               </button>
+
+              {onToggleHaptics && (
+                <button
+                  type="button"
+                  onClick={onToggleHaptics}
+                  className={`px-2.5 py-1.5 rounded-full bg-black/45 border border-brass/35 text-xs font-heading font-semibold ${
+                    hapticsEnabled ? "text-brass-light" : "text-ivory/55"
+                  }`}
+                  title="เปิด/ปิดการสั่นเตือน"
+                >
+                  {hapticsEnabled ? "📳 สั่น" : "ปิดสั่น"}
+                </button>
+              )}
 
               <button
                 type="button"
@@ -883,7 +1058,7 @@ export function GameplayTabletop({
                   playTactileSound("card", soundEnabled);
                   setRulesOpen(true);
                 }}
-                className="px-3 py-1.5 rounded-full bg-black/45 border border-brass/35 text-xs font-heading font-semibold text-ivory hover:border-brass"
+                className="px-2.5 py-1.5 rounded-full bg-black/45 border border-brass/35 text-xs font-heading font-semibold text-ivory hover:border-brass"
               >
                 📖 กติกา
               </button>
@@ -984,9 +1159,8 @@ export function GameplayTabletop({
               const isMasterLockedInPhase2 = isPhase2 && isPlayerMaster;
               const isLocked = !isInteractiveSeat || isMasterLockedInPhase2;
 
-              const votedV1 = isVoteA && room.voteASubmittedIds.includes(p.id);
-              const votedV2 = isVoteB && room.voteBSubmittedIds.includes(p.id);
-              const isV2Picked = isVoteB && p.id === v2TargetId;
+              const voted = isVote && room.voteSubmittedIds.includes(p.id);
+              const isVotePicked = isVote && p.id === voteTargetId;
               const isRoleReady = isRoleReveal && roleReadyIds.includes(p.id);
               const isSelfInReveal = isRoleReveal && p.id === currentPlayerId;
 
@@ -998,15 +1172,14 @@ export function GameplayTabletop({
                 "bg-gradient-to-b from-[#F8F3EA] to-[#EAE1D1] border-ink/15 border-b-[#CBBFA9]";
               if (
                 isSelfInReveal ||
-                (isVoteA && isGuesser) ||
                 (isVerdict && isPlayerMaster && !isRevealedInsider)
               ) {
                 placardTone =
                   "bg-gradient-to-b from-[#FAF6EE] to-[#EDE2CE] border-brass border-b-[#8F651C] ring-2 ring-brass/80";
-              } else if (isV2Picked || (isVerdict && isRevealedInsider)) {
+              } else if (isVotePicked || (isVerdict && isRevealedInsider)) {
                 placardTone =
                   "bg-gradient-to-b from-[#FDF0F1] to-[#F7DCE0] border-crimson border-b-[#74111B] ring-2 ring-crimson/85";
-              } else if ((isPhase2 || isVoteB) && isGuesser) {
+              } else if ((isPhase2 || isVote) && isGuesser) {
                 placardTone =
                   "bg-gradient-to-b from-[#EDF9F4] to-[#DCEEE6] border-emeraldInk border-b-[#16523C] ring-2 ring-emeraldInk/70";
               } else if (isInteractiveSeat && isSpeaking) {
@@ -1056,7 +1229,7 @@ export function GameplayTabletop({
               } else if (isGuesser) {
                 rcCls =
                   "bg-gradient-to-br from-emeraldInk to-[#144D39] border-ivory text-ivory";
-                cardSymbol = isVoteA ? "★" : "✓";
+                cardSymbol = "★";
               }
 
               return (
@@ -1066,7 +1239,7 @@ export function GameplayTabletop({
                   onClick={() => {
                     if (isLocked) return;
                     onCycleMemo(p.id);
-                    vibrate(10);
+                    vibrate(10, hapticsEnabled);
                     if (
                       trainingEnabled &&
                       !coachDismissedPhase &&
@@ -1126,7 +1299,7 @@ export function GameplayTabletop({
                     {isPlayerMaster && (
                       <span className="ml-auto text-[11px] shrink-0">👑</span>
                     )}
-                    {!isPhase1 && isGuesser && !isVerdict && (
+                    {!isPhase1 && isGuesser && !isVerdict && !isPlayerMaster && (
                       <span className="ml-auto text-[11px] text-emeraldInk shrink-0">
                         ★
                       </span>
@@ -1134,7 +1307,7 @@ export function GameplayTabletop({
                     {isVerdict && isRevealedInsider && (
                       <span className="ml-auto text-[11px] shrink-0">👁️</span>
                     )}
-                    {(votedV1 || votedV2) && (
+                    {voted && (
                       <span className="ml-auto w-2 h-2 rounded-full bg-emeraldInk shrink-0" />
                     )}
                     {isRoleReveal && (
@@ -1193,91 +1366,125 @@ export function GameplayTabletop({
           {/* -------------------- VIEW 0: ROLE REVEAL -------------------- */}
           {isRoleReveal && (
             <div className="my-auto w-full flex flex-col desk:flex-row items-center justify-center gap-3 desk:gap-8">
-              <div
-                role="button"
-                tabIndex={0}
-                data-coach-target="role-card"
-                data-hold-peek="role"
-                onPointerDown={(e) => {
-                  e.preventDefault();
-                  startHoldPeek("role", e);
-                }}
-                onPointerUp={() => endHoldPeek("role")}
-                onPointerCancel={() => endHoldPeek("role")}
-                onLostPointerCapture={() => endHoldPeek("role")}
-                onKeyDown={(e) => {
-                  if ((e.key === " " || e.key === "Enter") && !e.repeat) {
+              <div className="flex flex-col items-center gap-1.5 shrink-0">
+                <div
+                  role="button"
+                  tabIndex={0}
+                  data-coach-target="role-card"
+                  data-hold-peek="role"
+                  onPointerDown={(e) => {
                     e.preventDefault();
-                    startHoldPeek("role");
-                  }
-                }}
-                onKeyUp={(e) => {
-                  if (e.key === " " || e.key === "Enter") {
-                    endHoldPeek("role");
-                  }
-                }}
-                onAnimationEnd={() => setRoleCardShaking(false)}
-                aria-label="ไพ่บทบาทของคุณ กดค้างเพื่อแง้มดู"
-                className={`card-scene w-[164px] h-[228px] sm:w-[180px] sm:h-[250px] desk:w-[208px] desk:h-[290px] cursor-pointer shrink-0 ${
-                  holdingPeek ? "is-flipped" : ""
-                } ${roleCardShaking ? "animate-lock-shake" : ""}`}
-              >
-                <div className="card-inner">
-                  <div className="card-face rounded-2xl overflow-hidden shadow-2xl bg-gradient-to-br from-[#C82333] via-[#861420] to-[#4F0A12] border-[5px] border-ivory flex flex-col items-center justify-center p-3.5 text-center">
-                    <div className="px-2.5 py-1 border-2 border-ivory/90 rounded bg-[#74111B]/90 -rotate-3 mb-2 font-mono text-[11px] font-bold tracking-widest">
-                      YOUR ROLE
+                    startHoldPeek("role", e);
+                  }}
+                  onPointerUp={() => endHoldPeek("role")}
+                  onPointerCancel={() => endHoldPeek("role")}
+                  onLostPointerCapture={() => endHoldPeek("role")}
+                  onKeyDown={(e) => {
+                    if ((e.key === " " || e.key === "Enter") && !e.repeat) {
+                      e.preventDefault();
+                      startHoldPeek("role");
+                    }
+                  }}
+                  onKeyUp={(e) => {
+                    if (e.key === " " || e.key === "Enter") {
+                      endHoldPeek("role");
+                    }
+                  }}
+                  onAnimationEnd={() => setRoleCardShaking(false)}
+                  aria-label="ไพ่บทบาทของคุณ กดค้างเพื่อแง้มดู"
+                  className={`card-scene w-[164px] h-[228px] sm:w-[180px] sm:h-[250px] desk:w-[208px] desk:h-[290px] cursor-pointer shrink-0 ${
+                    holdingPeek ? "is-flipped" : ""
+                  } ${roleCardShaking ? "animate-lock-shake" : ""}`}
+                >
+                  <div className="card-inner">
+                    <div className="card-face rounded-2xl overflow-hidden shadow-2xl bg-gradient-to-br from-[#C82333] via-[#861420] to-[#4F0A12] border-[5px] border-ivory flex flex-col items-center justify-center p-3.5 text-center">
+                      <div className="px-2.5 py-1 border-2 border-ivory/90 rounded bg-[#74111B]/90 -rotate-3 mb-2 font-mono text-[11px] font-bold tracking-widest">
+                        YOUR ROLE
+                      </div>
+                      <p className="font-heading text-xs sm:text-sm font-bold leading-snug">
+                        {tapPeekMode ? "แตะเพื่อดู 3 วินาที" : "กดค้างเพื่อแง้มดู"}
+                      </p>
+                      <span className="text-[10.5px] text-ivory/80 mt-0.5">
+                        {tapPeekMode ? "(ซ่อนอัตโนมัติ)" : "(ปล่อยมือเพื่อคว่ำทันที)"}
+                      </span>
                     </div>
-                    <p className="font-heading text-xs sm:text-sm font-bold leading-snug">
-                      กดค้างเพื่อแง้มดู
-                    </p>
-                    <span className="text-[10.5px] text-ivory/80 mt-0.5">
-                      (ปล่อยมือเพื่อคว่ำทันที)
-                    </span>
-                  </div>
 
-                  <div
-                    className={`card-face card-face-front rounded-2xl overflow-hidden shadow-2xl border-4 flex flex-col items-center justify-between p-3 desk:p-3.5 text-center ${revealMeta.frontCls}`}
-                  >
-                    <div className="w-full flex justify-between font-mono text-[9.5px] font-bold border-b border-current/20 pb-1">
-                      <span>ROLE CARD</span>
-                      <span>#{caseStr}</span>
-                    </div>
-                    <div className="text-3xl desk:text-4xl my-auto">
-                      {revealMeta.icon}
-                    </div>
-                    <div className="w-full min-w-0">
-                      <div className="font-display text-base desk:text-lg font-bold tracking-[0.12em]">
-                        {revealMeta.en}
+                    <div
+                      className={`card-face card-face-front rounded-2xl overflow-hidden shadow-2xl border-4 flex flex-col items-center justify-between p-3 desk:p-3.5 text-center ${revealMeta.frontCls}`}
+                    >
+                      <div className="w-full flex justify-between font-mono text-[9.5px] font-bold border-b border-current/20 pb-1">
+                        <span>ROLE CARD</span>
+                        <span>#{caseStr}</span>
                       </div>
-                      <div className="font-heading text-[11px] desk:text-xs font-semibold opacity-85">
-                        {revealMeta.th}
+                      <div className="text-3xl desk:text-4xl my-auto">
+                        {revealMeta.icon}
                       </div>
-                      <div
-                        className={`mt-1.5 desk:mt-2 w-full rounded-lg px-2 py-1 desk:px-2.5 desk:py-1.5 border ${revealMeta.slipCls}`}
-                      >
-                        <span className="block font-heading text-[9px] opacity-80">
-                          {revealMeta.wLbl}
-                        </span>
-                        <strong className="block font-heading text-sm desk:text-base leading-snug break-words">
-                          {revealMeta.wVal}
-                        </strong>
+                      <div className="w-full min-w-0">
+                        <div className="font-display text-base desk:text-lg font-bold tracking-[0.12em]">
+                          {revealMeta.en}
+                        </div>
+                        <div className="font-heading text-[11px] desk:text-xs font-semibold opacity-85">
+                          {revealMeta.th}
+                        </div>
+                        <div
+                          className={`mt-1.5 desk:mt-2 w-full rounded-lg px-2 py-1 desk:px-2.5 desk:py-1.5 border ${revealMeta.slipCls}`}
+                        >
+                          <span className="block font-heading text-[9px] opacity-80">
+                            {revealMeta.wLbl}
+                          </span>
+                          <strong className="block font-heading text-sm desk:text-base leading-snug break-words">
+                            {revealMeta.wVal}
+                          </strong>
+                        </div>
                       </div>
                     </div>
                   </div>
                 </div>
+
+                {isMaster && !room.skipUsed && (
+                  <button
+                    type="button"
+                    disabled={busyAction}
+                    onClick={() => {
+                      playTactileSound("flip", soundEnabled);
+                      vibrate(15, hapticsEnabled);
+                      onAction("skip_word");
+                    }}
+                    className="min-h-[34px] px-3 py-1 rounded-full bg-black/45 border border-brass/45 text-brass-light font-heading text-xs font-semibold hover:bg-brass/20 transition disabled:opacity-50"
+                  >
+                    ↻ เปลี่ยนคำลับ (Skip ได้ 1 ครั้ง)
+                  </button>
+                )}
               </div>
 
               <div className="flex flex-col items-center desk:items-start text-center desk:text-left max-w-xs desk:max-w-sm w-full gap-1.5 desk:gap-2.5 desk:rounded-2xl desk:bg-black/35 desk:border desk:border-brass/25 desk:p-5">
-                <div className="px-2.5 py-0.5 desk:px-3 desk:py-1 rounded-full bg-black/45 border border-brass/35 font-mono text-[10px] desk:text-[10.5px] text-brass-light tracking-wider">
-                  {hasPeekedRole
-                    ? "✓ แง้มดูแล้ว • พร้อมกดยืนยัน"
-                    : "HOLD TO PEEK • กดค้างที่ไพ่"}
+                <div className="flex items-center gap-1.5 flex-wrap justify-center desk:justify-start">
+                  <div className="px-2.5 py-0.5 desk:px-3 desk:py-1 rounded-full bg-black/45 border border-brass/35 font-mono text-[10px] desk:text-[10.5px] text-brass-light tracking-wider">
+                    {hasPeekedRole
+                      ? "✓ แง้มดูแล้ว • พร้อมกดยืนยัน"
+                      : tapPeekMode
+                      ? "TAP TO PEEK • แตะดู 3 วิ"
+                      : "HOLD TO PEEK • กดค้างที่ไพ่"}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setHoldingPeek(false);
+                      setTapPeekMode((v) => !v);
+                    }}
+                    className="px-2 py-0.5 rounded-full bg-white/10 border border-ivory/25 font-heading text-[10px] text-ivory/80 hover:border-brass"
+                  >
+                    {tapPeekMode ? "สลับ: กดค้าง" : "สลับ: แตะ 3 วิ"}
+                  </button>
                 </div>
+
                 <h2 className="font-heading text-base sm:text-lg desk:text-2xl font-bold text-ivory leading-snug">
                   เปิดดูไพ่บทบาทของคุณ
                 </h2>
                 <p className="text-[11.5px] desk:text-sm text-ivory/75 leading-relaxed">
-                  กดค้างที่ไพ่เพื่อแง้มดูบทบาทและคำลับ ปล่อยมือเพื่อคว่ำทันที
+                  {tapPeekMode
+                    ? "แตะที่ไพ่เพื่อเปิดดู 3 วินาที แล้วไพ่จะคว่ำเองอัตโนมัติ"
+                    : "กดค้างที่ไพ่เพื่อแง้มดูบทบาทและคำลับ ปล่อยมือเพื่อคว่ำทันที"}
                 </p>
 
                 <div className="w-full rounded-xl bg-black/45 border border-brass/30 px-3 py-2 desk:px-3.5 desk:py-2.5 flex flex-col gap-1.5 desk:gap-2 mt-0.5">
@@ -1290,22 +1497,28 @@ export function GameplayTabletop({
                     </strong>
                   </div>
                   <div className="flex items-center justify-center desk:justify-start flex-wrap gap-1.5">
-                    {room.players.map((p, i) => {
-                      const ok = i < roleReadyIds.length;
+                    {room.players.map((p) => {
+                      const ok = roleReadyIds.includes(p.id);
                       return (
-                        <div
+                        <span
                           key={p.id}
-                          className={`w-6 h-6 desk:w-7 desk:h-7 rounded-full flex items-center justify-center font-mono text-[10px] desk:text-[11px] font-bold ${
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full font-heading text-[11px] font-semibold border ${
                             ok
-                              ? "bg-emeraldInk text-ivory border-2 border-ivory"
-                              : "bg-black/50 text-ivory/40 border border-dashed border-brass/40"
+                              ? "bg-emeraldInk/25 text-emerald-200 border-emerald-400/60"
+                              : "bg-black/40 text-ivory/65 border-dashed border-brass/35"
                           }`}
                         >
-                          {ok ? "✓" : "•"}
-                        </div>
+                          <span>{ok ? "✓" : "⏳"}</span>
+                          <span>{p.name}</span>
+                        </span>
                       );
                     })}
                   </div>
+                  {unreadyPlayers.length > 0 && (
+                    <p className="text-[10.5px] text-amber-200/85">
+                      ยังไม่พร้อม: {unreadyPlayers.map((p) => p.name).join(", ")}
+                    </p>
+                  )}
                 </div>
               </div>
             </div>
@@ -1314,32 +1527,41 @@ export function GameplayTabletop({
           {/* -------------------- VIEW 1: PHASE I & PHASE II -------------------- */}
           {(isPhase1 || isPhase2) && (
             <div className="my-auto w-full h-full flex flex-col justify-between desk:justify-center gap-2.5">
-              {/* Mobile Compact Timer Bar (< 900px) */}
+              {/* Mobile Large Readable Timer Bar (< 900px) */}
               <div
                 data-coach-target="timer-mobile"
-                className="desk:hidden w-full rounded-xl bg-black/50 border border-brass/30 px-3 py-2 flex flex-col gap-1.5 shrink-0"
+                className="desk:hidden w-full rounded-xl bg-black/55 border border-brass/35 px-3.5 py-2 flex flex-col gap-1.5 shrink-0"
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-heading text-xs font-semibold text-brass-light">
                     ⏳{" "}
                     {isPhase1
-                      ? "เวลาสืบหาคำลับ"
+                      ? isPhase1Paused
+                        ? "กำลังเลือกผู้ทายถูก"
+                        : "เวลาสืบหาคำลับ"
                       : isPhase2Paused
-                      ? "พักเวลาสอบสวน"
-                      : "เวลาสอบสวนจับผิด"}
+                      ? "พักเวลาเจรจา"
+                      : isPhase2Expired
+                      ? "หมดเวลาเจรจาแล้ว!"
+                      : "เวลาเจรจาจับผิด"}
+                    {isPhase2 && (room.phase2ExtendCount ?? 0) > 0 && (
+                      <span className="ml-1 text-[10px] text-amber-200">
+                        (ต่อเวลา x{room.phase2ExtendCount})
+                      </span>
+                    )}
                   </span>
                   <span
-                    className={`font-mono text-lg font-bold tracking-wider ${
-                      isCritical ? "text-crimson" : "text-ivory"
+                    className={`font-mono text-2xl font-bold tracking-wider ${
+                      isCritical || isPhase2Expired ? "text-crimson" : "text-ivory"
                     }`}
                   >
                     {formatMMSS(remainingSec)}
                   </span>
                 </div>
-                <div className="w-full h-2 rounded-full bg-white/10 overflow-hidden">
+                <div className="w-full h-2.5 rounded-full bg-white/10 overflow-hidden">
                   <div
                     className={`h-full rounded-full transition-[width] duration-200 ${
-                      isCritical ? "bg-crimson" : "bg-brass"
+                      isCritical || isPhase2Expired ? "bg-crimson" : "bg-brass"
                     }`}
                     style={{ width: `${pct}%` }}
                   />
@@ -1371,7 +1593,7 @@ export function GameplayTabletop({
                   </div>
                 </div>
 
-                {/* 2. Hero Card: Secret Word (Hold-to-Peek) or Revealed Card */}
+                {/* 2. Hero Card: Secret Word (Hold/Tap-to-Peek) or Revealed Card */}
                 {isPhase1 ? (
                   <div className="flex flex-col items-center gap-1.5">
                     <span className="hidden desk:block font-mono text-[10px] tracking-[0.16em] text-brass/80 uppercase">
@@ -1415,12 +1637,18 @@ export function GameplayTabletop({
                           <div className="px-2.5 py-1 border-2 border-ivory/90 rounded bg-[#74111B]/90 -rotate-3 mb-2 font-mono text-[11px] font-bold">
                             CLASSIFIED
                           </div>
-                          {canPeekWord ? (
+                          {!isSecretLoaded ? (
                             <p className="font-heading text-xs font-bold leading-snug">
-                              กดค้างเพื่อแง้มดูคำลับ
+                              ⏳ กำลังโหลด...
+                            </p>
+                          ) : canPeekWord ? (
+                            <p className="font-heading text-xs font-bold leading-snug">
+                              {tapPeekMode ? "แตะเพื่อแง้มดูคำลับ" : "กดค้างเพื่อแง้มดูคำลับ"}
                               <br />
                               <span className="font-normal text-[10.5px] opacity-85">
-                                (ปล่อยมือเพื่อคว่ำทันที)
+                                {tapPeekMode
+                                  ? "(ซ่อนอัตโนมัติใน 3 วิ)"
+                                  : "(ปล่อยมือเพื่อคว่ำทันที)"}
                               </span>
                             </p>
                           ) : (
@@ -1451,21 +1679,20 @@ export function GameplayTabletop({
                           </div>
                           <div className="w-full pt-1.5 border-t border-ink/15">
                             <span className="font-heading text-[10px] text-ink-soft">
-                              ปล่อยมือเพื่อซ่อนคำลับ
+                              {tapPeekMode ? "ซ่อนอัตโนมัติใน 3 วิ" : "ปล่อยมือเพื่อซ่อนคำลับ"}
                             </span>
                           </div>
                         </div>
                       </div>
                     </div>
 
-                    {/* Skip Word Button BELOW the card so Master doesn't need to hold card to skip */}
                     {isMaster && !room.skipUsed && room.signals.length === 0 && (
                       <button
                         type="button"
                         disabled={busyAction}
                         onClick={() => {
                           playTactileSound("flip", soundEnabled);
-                          vibrate(15);
+                          vibrate(15, hapticsEnabled);
                           onAction("skip_word");
                         }}
                         className="mt-1 min-h-[36px] px-3 py-1 rounded-full bg-black/45 border border-brass/40 text-brass-light font-heading text-xs font-semibold hover:bg-brass/20 transition disabled:opacity-50"
@@ -1502,7 +1729,7 @@ export function GameplayTabletop({
                           ★ ผู้ทายถูก: {guesser?.name ?? "—"}
                         </div>
                         <div className="font-mono text-[9.5px] opacity-75">
-                          ใช้เวลาทาย {formatMMSS(room.phase2DurationSec)}
+                          เวลาเจรจา: {formatMMSS(room.phase2DurationSec)}
                         </div>
                       </div>
                     </div>
@@ -1524,7 +1751,7 @@ export function GameplayTabletop({
                     className={`relative w-36 h-36 rounded-full bg-[radial-gradient(circle_at_50%_45%,#231115_0%,#120608_78%)] flex items-center justify-center transition-shadow ${
                       isPhase2 ? "cursor-pointer" : ""
                     } ${
-                      isCritical
+                      isCritical || isPhase2Expired
                         ? "shadow-[0_0_28px_rgba(217,43,58,0.6),0_14px_30px_rgba(0,0,0,0.68)]"
                         : "shadow-[0_14px_30px_rgba(0,0,0,0.68),inset_0_2px_6px_rgba(242,203,120,0.16)]"
                     }`}
@@ -1547,7 +1774,7 @@ export function GameplayTabletop({
                         cy="72"
                         r="65"
                         fill="none"
-                        stroke={isCritical ? "#D92B3A" : "#D9A441"}
+                        stroke={isCritical || isPhase2Expired ? "#D92B3A" : "#D9A441"}
                         strokeWidth="5"
                         strokeLinecap="round"
                         strokeDasharray={RING_CIRC}
@@ -1566,30 +1793,10 @@ export function GameplayTabletop({
                       fill="none"
                       aria-hidden="true"
                     >
-                      <rect
-                        x="14"
-                        y="6"
-                        width="36"
-                        height="4.5"
-                        rx="2"
-                        fill="#D9A441"
-                      />
-                      <rect
-                        x="14"
-                        y="53.5"
-                        width="36"
-                        height="4.5"
-                        rx="2"
-                        fill="#D9A441"
-                      />
+                      <rect x="14" y="6" width="36" height="4.5" rx="2" fill="#D9A441" />
+                      <rect x="14" y="53.5" width="36" height="4.5" rx="2" fill="#D9A441" />
                       <rect x="17" y="10" width="2.5" height="44" fill="#9A6D1F" />
-                      <rect
-                        x="44.5"
-                        y="10"
-                        width="2.5"
-                        height="44"
-                        fill="#9A6D1F"
-                      />
+                      <rect x="44.5" y="10" width="2.5" height="44" fill="#9A6D1F" />
                       <path
                         d="M21 11 H43 C43 22 34 28 34 32 C34 36 43 42 43 53 H21 C21 42 30 36 30 32 C30 28 21 22 21 11 Z"
                         fill="#1D0B0F"
@@ -1613,19 +1820,23 @@ export function GameplayTabletop({
                   <div className="mt-2 text-center">
                     <div
                       className={`font-mono text-[28px] font-bold tracking-wider leading-none ${
-                        isCritical ? "text-crimson" : "text-ivory"
+                        isCritical || isPhase2Expired ? "text-crimson" : "text-ivory"
                       }`}
                     >
                       {formatMMSS(remainingSec)}
                     </div>
                     <span className="block mt-1 font-heading text-[10.5px] text-brass/90">
                       {isPhase1
-                        ? isCritical
+                        ? isPhase1Paused
+                          ? "กำลังเลือกชื่อผู้ทายถูก"
+                          : isCritical
                           ? "เวลาใกล้หมดแล้ว!"
                           : "กำลังสืบหาคำลับ"
                         : isPhase2Paused
-                        ? "พักเวลาสอบสวนชั่วคราว"
-                        : "เวลาจับผิด (เท่าเวลาที่ใช้ทาย)"}
+                        ? "พักเวลาเจรจาชั่วคราว"
+                        : isPhase2Expired
+                        ? "⏰ หมดเวลา — รอ Master ต่อเวลาหรือเปิดโหวต"
+                        : "กำลังเจรจาจับผิด"}
                     </span>
                   </div>
                 </div>
@@ -1651,6 +1862,25 @@ export function GameplayTabletop({
                   </div>
                 </div>
               </div>
+
+              {/* Phase 2 Master Expired Banner & Ready-to-Vote Status */}
+              {isPhase2 && (isPhase2Expired || readyToVoteIds.length > 0) && (
+                <div className="w-full rounded-xl bg-black/55 border border-brass/40 px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 text-xs shrink-0">
+                  {isPhase2Expired ? (
+                    <span className="font-heading font-bold text-red-300">
+                      ⏰ หมดเวลาเจรจาแล้ว —{" "}
+                      {isMaster
+                        ? "กด +30วิ/+1นาที เพื่อต่อเวลา หรือกดยืนยันเข้าสู่ Phase Vote"
+                        : "รอ Master ต่อเวลาหรือยืนยันเข้าสู่ Phase Vote"}
+                    </span>
+                  ) : (
+                    <span className="font-heading text-emerald-200">
+                      ✓ เพื่อนพร้อมโหวต {readyToVoteIds.length}/{nonMasterCount} คน
+                      {readyVoteNames.length > 0 ? ` (${readyVoteNames.join(", ")})` : ""}
+                    </span>
+                  )}
+                </div>
+              )}
 
               {/* Mobile 1-Line Evidence Pill (< 900px) */}
               <button
@@ -1703,106 +1933,61 @@ export function GameplayTabletop({
             </div>
           )}
 
-          {/* -------------------- VIEW 2: VOTE 1 -------------------- */}
-          {isVoteA && (
-            <div className="my-auto w-full flex flex-col desk:flex-row items-center justify-center gap-5 desk:gap-8">
-              <div className="relative w-full max-w-[270px] p-4 flex flex-col items-center text-center bg-gradient-to-b from-[#FAF6EE] to-[#EAE1D1] text-ink border-[3px] border-brass border-b-[6px] border-b-[#B5A891] rounded-2xl shadow-2xl -rotate-1">
-                <span className="px-2.5 py-0.5 rounded-full bg-crimson text-ivory font-mono text-[10px] font-bold tracking-wider -mt-7 mb-2 border-2 border-ivory">
-                  SUSPECT #1 • ผู้ทายถูก
-                </span>
-                <div className="w-14 h-14 rounded-full bg-emeraldInk text-ivory text-2xl font-heading font-bold flex items-center justify-center border-4 border-brass">
-                  {guesser
-                    ? guesser.isBot
-                      ? "🤖"
-                      : Array.from(guesser.name)[0]
-                    : "?"}
-                </div>
-                <h2 className="font-heading text-xl font-bold mt-2">
-                  {guesser?.name ?? "ผู้ทายถูก"}
-                </h2>
-                <p className="font-heading text-xs text-ink-soft mt-0.5">
-                  ทายคำลับถูกในเวลา{" "}
-                  <strong className="font-mono text-ink">
-                    {formatMMSS(room.phase2DurationSec)}
-                  </strong>
-                </p>
-                <div className="w-full mt-3 pt-2 border-t border-dashed border-ink/20 flex justify-between items-center text-xs">
-                  <span className="text-ink-soft">คำลับประจำรอบ</span>
-                  <span className="font-heading px-2 py-0.5 rounded bg-[#230E12] text-brass-light font-bold">
-                    {revealedWord}
-                  </span>
-                </div>
-              </div>
-
-              <div className="flex flex-col items-center text-center max-w-sm gap-2">
-                <div className="px-3 py-1 rounded-full bg-black/45 border border-brass/35 font-mono text-[10.5px] text-brass-light">
-                  VOTE 1 OF 2 • SECRET BALLOT
-                </div>
-                <h3 className="font-heading text-lg desk:text-xl font-bold">
-                  ตัดสินผู้ทายถูก:{" "}
-                  <span className="text-brass-light underline">
-                    {guesser?.name ?? ""}
-                  </span>{" "}
-                  คือ Insider หรือไม่?
-                </h3>
-                <p className="text-xs desk:text-sm text-ivory/80">
-                  หากเสียงส่วนใหญ่ “สงสัย” จะเปิดไพ่เฉลยทันที
-                </p>
-                <div className="w-full rounded-xl bg-black/45 border border-brass/30 px-3.5 py-2 flex justify-between font-heading text-xs">
-                  <span>ลงคะแนนแล้ว</span>
-                  <strong className="font-mono text-brass-light">
-                    {room.voteASubmittedIds.length} / {room.players.length} คน
-                  </strong>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* -------------------- VIEW 3: VOTE 2 -------------------- */}
-          {isVoteB && (
+          {/* -------------------- VIEW 2: SINGLE-PHASE VOTE -------------------- */}
+          {isVote && (
             <div className="my-auto w-full flex flex-col items-center gap-3">
-              <div className="flex flex-wrap justify-center gap-1.5">
-                <span className="font-heading px-2.5 py-0.5 rounded-full bg-emeraldInk/25 border border-emeraldInk/70 text-emerald-200 text-[11px]">
-                  ✓ {guesser?.name ?? ""} รอดจากโหวต 1
-                  {room.voteAResult
-                    ? ` (ใช่ ${room.voteAResult.yesCount} / ไม่ใช่ ${room.voteAResult.noCount})`
-                    : ""}
+              {/* Vote Timer Strip */}
+              <div
+                className={`w-full max-w-2xl rounded-xl px-3.5 py-2 border flex items-center justify-between gap-3 ${
+                  isVoteExpired
+                    ? "bg-red-950/85 border-crimson text-red-200 animate-pulse"
+                    : remainingSec <= 15
+                    ? "bg-crimson/20 border-crimson text-red-200"
+                    : "bg-black/50 border-brass/35 text-ivory"
+                }`}
+              >
+                <span className="font-heading text-xs sm:text-sm font-bold">
+                  {isVoteExpired
+                    ? "⏰ เวลาโหวตสิ้นสุดแล้ว!"
+                    : "🗳️ เวลาลงคะแนนโหวต (รอบเดียว)"}
                 </span>
+                <span className="font-mono text-xl font-bold tracking-wider">
+                  {formatMMSS(remainingSec)}
+                </span>
+              </div>
+
+              <div className="flex flex-wrap justify-center gap-1.5">
                 <span className="font-heading px-2.5 py-0.5 rounded-full bg-black/45 border border-brass/35 text-brass-light text-[11px]">
                   คำลับ: {revealedWord}
                 </span>
                 <span className="font-mono px-2.5 py-0.5 rounded-full bg-crimson/20 border border-crimson/55 text-[11px]">
-                  ลงคะแนน {room.voteBSubmittedIds.length} /{" "}
-                  {room.players.length}
+                  ลงคะแนน {room.voteSubmittedIds.length} / {room.players.length}
+                </span>
+                <span className="font-heading px-2.5 py-0.5 rounded-full bg-amber-950/70 border border-brass/45 text-amber-200 text-[11px]">
+                  ⚖️ คะแนนเท่ากัน → Insider ชนะ
                 </span>
               </div>
 
+              {pendingVoters.length > 0 && (
+                <p className="text-[11.5px] text-amber-200/90 text-center">
+                  ⏳ ยังไม่ลงคะแนน: {pendingVoters.map((p) => p.name).join(", ")}
+                </p>
+              )}
+
               <h2 className="font-heading text-base desk:text-lg font-bold text-center">
-                {room.tieCandidates ? (
-                  <>
-                    คะแนนเสมอกัน!{" "}
-                    <span className="text-brass-light">
-                      {guesser?.name ?? ""}
-                    </span>{" "}
-                    เป็นผู้ชี้ขาด
-                  </>
-                ) : (
-                  <>
-                    แตะเลือกผู้ต้องสงสัยที่คิดว่าเป็น{" "}
-                    <span className="text-crimson">INSIDER</span>
-                  </>
-                )}
+                แตะเลือกผู้ต้องสงสัยที่คิดว่าเป็น{" "}
+                <span className="text-crimson">INSIDER</span>
               </h2>
 
               <div
-                data-coach-target="v2-grid"
+                data-coach-target="vote-grid"
                 className="w-full max-w-2xl grid grid-cols-2 desk:grid-cols-4 gap-2.5 rounded-2xl p-1"
               >
-                {vote2Candidates.map((p) => {
-                  const isSelf = !room.tieCandidates && p.id === currentPlayerId;
-                  const isAccused = p.id === v2TargetId;
-                  const tieVotes = room.voteBCounts?.[p.id];
-                  const disabledCard = !canPickV2 || busyAction || isSelf;
+                {voteCandidates.map((p) => {
+                  const isSelf = p.id === currentPlayerId;
+                  const isAccused = p.id === voteTargetId;
+                  const isGuesserTarget = p.id === room.guesserId;
+                  const disabledCard = !canPickVote || busyAction || isSelf;
                   const initial = Array.from(p.name)[0] ?? "?";
 
                   return (
@@ -1812,7 +1997,7 @@ export function GameplayTabletop({
                       disabled={disabledCard}
                       onClick={() => {
                         if (disabledCard) return;
-                        setV2TargetId(p.id);
+                        setVoteTargetId(p.id);
                         playTactileSound("card", soundEnabled);
                       }}
                       className={`relative min-h-[108px] rounded-2xl border-2 border-b-[5px] px-2.5 py-3 flex flex-col items-center justify-center text-center gap-1.5 transition ${
@@ -1833,6 +2018,11 @@ export function GameplayTabletop({
                           ตัวคุณเอง
                         </span>
                       )}
+                      {!isSelf && isGuesserTarget && (
+                        <span className="absolute -top-2.5 left-2 px-2 py-0.5 rounded-full bg-emeraldInk text-ivory font-heading text-[10px] font-bold">
+                          ★ ผู้ทายถูก
+                        </span>
+                      )}
                       <span className="w-10 h-10 rounded-full bg-[#2B1015] text-brass-light text-base font-heading font-bold flex items-center justify-center border-2 border-brass/70">
                         {p.isBot ? "🤖" : initial}
                       </span>
@@ -1842,10 +2032,10 @@ export function GameplayTabletop({
                       <span className="text-[11px] text-ink-soft">
                         {isSelf
                           ? "ห้ามโหวตตัวเอง"
-                          : room.tieCandidates && tieVotes !== undefined
-                          ? `ได้ ${tieVotes} โหวต`
                           : p.isBot
                           ? "บอท"
+                          : isGuesserTarget
+                          ? "ผู้ทายถูก (โหวตได้)"
                           : "ผู้ต้องสงสัย"}
                       </span>
                     </button>
@@ -1855,9 +2045,64 @@ export function GameplayTabletop({
             </div>
           )}
 
+          {/* -------------------- VIEW 3: VERDICT SEALED (WAIT MASTER REVEAL) -------------------- */}
+          {isVerdictSealed && room.sealedVerdict && (
+            <div className="my-auto w-full flex flex-col desk:flex-row items-center justify-center gap-5 desk:gap-8">
+              <div className="flex flex-col items-center gap-2 shrink-0">
+                <div
+                  aria-label="การ์ดเฉลยยังปิดอยู่ รอ Master อนุญาต"
+                  className="card-scene w-[150px] h-[208px] desk:w-[176px] desk:h-[244px]"
+                >
+                  <div className="card-inner">
+                    <div className="card-face rounded-xl overflow-hidden shadow-2xl bg-gradient-to-br from-[#C82333] via-[#7C141F] to-[#3B080D] border-4 border-brass flex flex-col items-center justify-center p-3 text-center gap-2">
+                      <span className="font-mono text-xs font-bold tracking-[0.18em] border border-ivory/75 px-2.5 py-1 rounded -rotate-6">
+                        CLASSIFIED
+                      </span>
+                      <span className="text-2xl">🔒</span>
+                      <span className="font-heading text-xs font-bold text-brass-light leading-snug">
+                        รอ Master กดอนุญาตเปิดการ์ดเฉลย
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex flex-col items-center desk:items-start text-center desk:text-left gap-2.5 w-full max-w-md">
+                <div className="px-3 py-1 rounded-lg border-2 border-brass bg-brass/20 text-brass-light font-heading text-sm desk:text-base font-bold">
+                  {room.sealedVerdict.isTie
+                    ? "⚖️ คะแนนโหวตเสมอกัน!"
+                    : `🎯 มติชี้ตัว: ${room.sealedVerdict.accusedName ?? "—"}`}
+                </div>
+                <p className="text-xs desk:text-sm text-ivory/85">
+                  {room.sealedVerdict.isTie
+                    ? `ผู้ได้คะแนนเท่ากัน (${room.sealedVerdict.tiedNames.join(", ")}) — นับถอยหลังพร้อมกันแล้วให้ Master กดเปิดการ์ดเฉลย!`
+                    : `ทุกคนลงคะแนนครบแล้ว รอ Master กดเปิดการ์ดเพื่อดูว่า ${
+                        room.sealedVerdict.accusedName ?? ""
+                      } เป็น Insider ตัวจริงหรือไม่!`}
+                </p>
+
+                <div className="w-full p-3 text-xs bg-gradient-to-b from-[#F8F3EA] to-[#EAE1D1] text-ink border border-[#D5CAB6] border-b-4 border-b-[#C5B9A3] rounded-xl flex flex-col gap-2 text-left shadow-xl">
+                  <div className="font-heading text-xs font-bold text-ink-soft border-b border-ink/15 pb-1">
+                    สรุปบัตรลงคะแนน (คำลับ: {room.sealedVerdict.word})
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {room.sealedVerdict.voteBreakdown.map((v, i) => (
+                      <span
+                        key={i}
+                        className="px-2 py-0.5 rounded-md border bg-ink/5 border-ink/15 text-ink font-heading text-[11px]"
+                      >
+                        {v.voterName} → <strong>{v.targetName}</strong>
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
           {/* -------------------- VIEW 4: VERDICT / TIMEOUT -------------------- */}
           {isVerdict && room.verdict && (
-            <div className="my-auto w-full flex flex-col desk:flex-row items-center justify-center gap-5 desk:gap-8">
+            <div className="my-auto w-full flex flex-col desk:flex-row items-center justify-center gap-4 desk:gap-8">
               <div className="flex flex-col items-center gap-1.5 shrink-0">
                 <div
                   role="button"
@@ -1917,12 +2162,27 @@ export function GameplayTabletop({
                   {room.verdict.winners === "citizens"
                     ? `🏆 CASE SOLVED • ${room.verdict.title}`
                     : room.verdict.winners === "insider"
-                    ? `👁️ INSIDER ESCAPED • ${room.verdict.title}`
+                    ? `👁️ INSIDER WINS • ${room.verdict.title}`
                     : `⏳ TIME’S UP • ${room.verdict.title}`}
                 </div>
                 <p className="text-xs desk:text-sm text-ivory/85">
                   {room.verdict.detail}
                 </p>
+
+                {/* Session Scoreboard Strip */}
+                <div className="w-full flex items-center justify-center desk:justify-start gap-2 flex-wrap text-[11px] font-mono">
+                  <span className="px-2 py-0.5 rounded bg-emerald-950/70 border border-emerald-400/40 text-emerald-200">
+                    🏆 ชาวบ้านชนะ: {scoreboard.citizens}
+                  </span>
+                  <span className="px-2 py-0.5 rounded bg-red-950/70 border border-red-400/40 text-red-200">
+                    👁️ Insider ชนะ: {scoreboard.insider}
+                  </span>
+                  {scoreboard.timeout > 0 && (
+                    <span className="px-2 py-0.5 rounded bg-black/50 border border-brass/35 text-amber-200">
+                      ⏳ หมดเวลา: {scoreboard.timeout}
+                    </span>
+                  )}
+                </div>
 
                 <div className="w-full p-3 text-xs bg-gradient-to-b from-[#F8F3EA] to-[#EAE1D1] text-ink border border-[#D5CAB6] border-b-4 border-b-[#C5B9A3] rounded-xl flex flex-col gap-2 text-left shadow-xl">
                   <div className="grid grid-cols-2 gap-2">
@@ -1936,17 +2196,32 @@ export function GameplayTabletop({
                     </div>
                     <div className="rounded-lg bg-white/75 px-2.5 py-1.5 border border-ink/10">
                       <span className="block text-[10px] text-ink-soft">
-                        เวลาที่ใช้ทาย
+                        หมวดหมู่
                       </span>
-                      <strong className="font-mono text-sm">
-                        {room.status === "timeout"
-                          ? `${formatMMSS(phase1Total)} (หมดเวลา)`
-                          : formatMMSS(room.phase2DurationSec)}
+                      <strong className="font-heading text-sm">
+                        {room.verdict.category}
                       </strong>
                     </div>
                   </div>
 
+                  {/* Full role summary (visible on both Mobile & Desktop!) */}
                   <div className="flex flex-wrap gap-1.5">
+                    {room.players.map((p) => {
+                      const r = room.verdict?.rolesByPlayerId[p.id] ?? "commoner";
+                      const badge = roleLabel(r);
+                      return (
+                        <span
+                          key={p.id}
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border font-heading text-[11px] font-semibold ${badge.tone}`}
+                        >
+                          <span>{p.name}:</span>
+                          <span>{badge.text}</span>
+                        </span>
+                      );
+                    })}
+                  </div>
+
+                  <div className="flex flex-wrap gap-1.5 pt-1 border-t border-ink/10">
                     {room.verdict.voteBreakdown &&
                     room.verdict.voteBreakdown.length > 0 ? (
                       room.verdict.voteBreakdown.map((v, i) => (
@@ -1964,9 +2239,7 @@ export function GameplayTabletop({
                       ))
                     ) : (
                       <span className="text-xs text-ink-soft italic">
-                        {room.status === "timeout"
-                          ? "ไม่มีการโหวตเนื่องจากหมดเวลาใน Phase I"
-                          : `คำลับประจำรอบคือ "${room.verdict.word}"`}
+                        ไม่มีการโหวตเนื่องจากหมดเวลาใน Phase I
                       </span>
                     )}
                   </div>
@@ -2000,8 +2273,12 @@ export function GameplayTabletop({
               >
                 <span className="text-lg desk:text-xl">👁️</span>
                 <span className="font-heading text-xs sm:text-sm font-bold">
-                  <span className="desk:hidden">กดค้างแง้มดู</span>
-                  <span className="hidden desk:inline">กดค้างเพื่อแง้มดูบทบาท</span>
+                  <span className="desk:hidden">
+                    {tapPeekMode ? "แตะดู 3 วิ" : "กดค้างแง้มดู"}
+                  </span>
+                  <span className="hidden desk:inline">
+                    {tapPeekMode ? "แตะเพื่อดูบทบาท 3 วินาที" : "กดค้างเพื่อแง้มดูบทบาท"}
+                  </span>
                 </span>
               </button>
               <div className="hidden desk:block w-px h-14 bg-brass/30 shrink-0" />
@@ -2037,7 +2314,7 @@ export function GameplayTabletop({
                   type="button"
                   disabled={busyAction}
                   onClick={() => {
-                    vibrate(15);
+                    vibrate(15, hapticsEnabled);
                     onAction("stamp", { answer: "yes" });
                   }}
                   className={`relative min-h-[54px] rounded-xl bg-gradient-to-b from-[#FAF6EE] to-[#EAE1D1] text-ink border border-ink/15 border-b-[5px] border-b-emeraldInk px-2 py-2 flex flex-col items-center justify-center shadow-lg transition ${
@@ -2058,7 +2335,7 @@ export function GameplayTabletop({
                   type="button"
                   disabled={busyAction}
                   onClick={() => {
-                    vibrate(15);
+                    vibrate(15, hapticsEnabled);
                     onAction("stamp", { answer: "no" });
                   }}
                   className={`relative min-h-[54px] rounded-xl bg-gradient-to-b from-[#FAF6EE] to-[#EAE1D1] text-ink border border-ink/15 border-b-[5px] border-b-red-700 px-2 py-2 flex flex-col items-center justify-center shadow-lg transition ${
@@ -2079,7 +2356,7 @@ export function GameplayTabletop({
                   type="button"
                   disabled={busyAction}
                   onClick={() => {
-                    vibrate(15);
+                    vibrate(15, hapticsEnabled);
                     onAction("stamp", { answer: "maybe" });
                   }}
                   className={`relative min-h-[54px] rounded-xl bg-gradient-to-b from-[#FAF6EE] to-[#EAE1D1] text-ink border border-ink/15 border-b-[5px] border-b-ink-soft px-2 py-2 flex flex-col items-center justify-center shadow-lg transition ${
@@ -2097,6 +2374,20 @@ export function GameplayTabletop({
                   </span>
                 </button>
               </div>
+              {room.signals.length > 0 && (
+                <button
+                  type="button"
+                  disabled={busyAction}
+                  onClick={() => {
+                    playTactileSound("rustle", soundEnabled);
+                    onAction("undo_stamp");
+                  }}
+                  className="w-full desk:w-auto min-h-[42px] px-3 py-1.5 rounded-xl bg-black/50 border border-brass/35 text-brass-light font-heading text-xs font-semibold hover:bg-brass/15 shrink-0"
+                  title="ย้อนกลับคำตอบล่าสุดที่ปั๊มผิด"
+                >
+                  ↩ ย้อนล่าสุด
+                </button>
+              )}
               <div className="hidden desk:block w-px h-14 bg-brass/30 shrink-0" />
               <div className="w-full desk:w-auto flex flex-col items-center shrink-0">
                 <button
@@ -2138,7 +2429,7 @@ export function GameplayTabletop({
                 type="button"
                 disabled={busyAction}
                 onClick={() => {
-                  vibrate(15);
+                  vibrate(15, hapticsEnabled);
                   onAction("ping_hand");
                 }}
                 className="w-full desk:w-auto min-h-[48px] px-4 py-2 rounded-xl bg-gradient-to-b from-[#E8B857] to-[#C6902B] text-[#1A1108] border border-brass-light shadow-[0_3px_0_#7C5615] font-heading text-xs desk:text-sm font-bold flex items-center justify-center gap-2 active:translate-y-0.5"
@@ -2152,30 +2443,44 @@ export function GameplayTabletop({
             </div>
           )}
 
-          {/* PHASE II — MASTER / HOST POV */}
-          {isPhase2 && (isMaster || isHost) && (
-            <div className="flex flex-col desk:flex-row items-center justify-between gap-2.5 desk:gap-4">
-              <div className="grid grid-cols-2 gap-2.5 w-full desk:flex-1">
+          {/* PHASE II — MASTER POV (Controls Extend Time, Pause, AND Confirm Start Vote) */}
+          {isPhase2 && isMaster && (
+            <div className="flex flex-col desk:flex-row items-center justify-between gap-2.5 desk:gap-3">
+              <div className="grid grid-cols-4 gap-1.5 sm:gap-2 w-full desk:flex-1">
                 <button
                   type="button"
                   disabled={busyAction}
                   onClick={() => {
-                    playTactileSound("flip", soundEnabled);
-                    vibrate(15);
-                    onAction("ping_hand");
+                    playTactileSound("card", soundEnabled);
+                    vibrate(15, hapticsEnabled);
+                    onAction("extend_phase2", { seconds: 30 });
                   }}
-                  className={`relative min-h-[50px] rounded-xl border border-ink/15 border-b-[5px] px-3 py-2 flex flex-col items-center justify-center shadow-lg active:translate-y-0.5 ${
-                    isSelfRaisingHand
-                      ? "bg-gradient-to-b from-brass-light to-brass text-ink border-b-[#7D5410]"
-                      : "bg-gradient-to-b from-[#FAF6EE] to-[#EAE1D1] text-ink border-b-[#B88324]"
-                  }`}
+                  className="min-h-[50px] rounded-xl bg-gradient-to-b from-[#FAF6EE] to-[#EAE1D1] text-ink border border-ink/15 border-b-[5px] border-b-[#B88324] px-1.5 py-2 flex flex-col items-center justify-center shadow-lg active:translate-y-0.5"
+                  title="เพิ่มเวลาเจรจา +30 วินาที (กดได้แม้หมดเวลาแล้ว)"
                 >
-                  <span className="hidden desk:block absolute top-1.5 left-1.5 font-mono text-[9px] font-bold px-1 rounded bg-ink/10 text-ink/70">
-                    [H]
+                  <span className="font-mono text-xs sm:text-sm font-bold text-[#8F651C]">
+                    +30วิ
                   </span>
-                  <span className="text-base leading-none">✋</span>
-                  <span className="font-heading text-xs desk:text-sm font-bold mt-0.5">
-                    ขอพูดแย้ง
+                  <span className="font-heading text-[10px] font-bold">
+                    ต่อเวลา
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  disabled={busyAction}
+                  onClick={() => {
+                    playTactileSound("card", soundEnabled);
+                    vibrate(15, hapticsEnabled);
+                    onAction("extend_phase2", { seconds: 60 });
+                  }}
+                  className="min-h-[50px] rounded-xl bg-gradient-to-b from-[#FAF6EE] to-[#EAE1D1] text-ink border border-ink/15 border-b-[5px] border-b-[#B88324] px-1.5 py-2 flex flex-col items-center justify-center shadow-lg active:translate-y-0.5"
+                  title="เพิ่มเวลาเจรจา +1 นาที (กดได้แม้หมดเวลาแล้ว)"
+                >
+                  <span className="font-mono text-xs sm:text-sm font-bold text-[#8F651C]">
+                    +1นาที
+                  </span>
+                  <span className="font-heading text-[10px] font-bold">
+                    ต่อเวลา
                   </span>
                 </button>
                 <button
@@ -2185,16 +2490,32 @@ export function GameplayTabletop({
                     playTactileSound("flip", soundEnabled);
                     onAction("toggle_phase2_pause");
                   }}
-                  className="relative min-h-[50px] rounded-xl bg-gradient-to-b from-[#FAF6EE] to-[#EAE1D1] text-ink border border-ink/15 border-b-[5px] border-b-ink-soft px-3 py-2 flex flex-col items-center justify-center shadow-lg active:translate-y-0.5"
+                  className="min-h-[50px] rounded-xl bg-gradient-to-b from-[#FAF6EE] to-[#EAE1D1] text-ink border border-ink/15 border-b-[5px] border-b-ink-soft px-1.5 py-2 flex flex-col items-center justify-center shadow-lg active:translate-y-0.5"
                 >
-                  <span className="hidden desk:block absolute top-1.5 left-1.5 font-mono text-[9px] font-bold px-1 rounded bg-ink/10 text-ink/70">
-                    [SPACE]
-                  </span>
-                  <span className="text-base leading-none">
+                  <span className="text-sm leading-none">
                     {isPhase2Paused ? "▶" : "⏸"}
                   </span>
-                  <span className="font-heading text-xs desk:text-sm font-bold mt-0.5">
-                    {isPhase2Paused ? "เดินเวลาต่อ" : "พักเวลา"}
+                  <span className="font-heading text-[10.5px] font-bold mt-0.5">
+                    {isPhase2Paused ? "เดินเวลา" : "พักเวลา"}
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  disabled={busyAction}
+                  onClick={() => {
+                    playTactileSound("flip", soundEnabled);
+                    vibrate(15, hapticsEnabled);
+                    onAction("ping_hand");
+                  }}
+                  className={`min-h-[50px] rounded-xl border border-ink/15 border-b-[5px] px-1.5 py-2 flex flex-col items-center justify-center shadow-lg active:translate-y-0.5 ${
+                    isSelfRaisingHand
+                      ? "bg-gradient-to-b from-brass-light to-brass text-ink border-b-[#7D5410]"
+                      : "bg-gradient-to-b from-[#FAF6EE] to-[#EAE1D1] text-ink border-b-[#B88324]"
+                  }`}
+                >
+                  <span className="text-sm leading-none">✋</span>
+                  <span className="font-heading text-[10.5px] font-bold mt-0.5">
+                    ขอพูดแย้ง
                   </span>
                 </button>
               </div>
@@ -2208,29 +2529,30 @@ export function GameplayTabletop({
                     playTactileSound("chime", soundEnabled);
                     onAction("start_vote");
                   }}
-                  className="w-full desk:w-[82px] min-h-[50px] desk:h-[82px] rounded-xl desk:rounded-full bg-gradient-to-br from-[#E63946] via-[#B81D2B] to-[#7C0F19] border-2 desk:border-[3px] border-brass shadow-[0_4px_0_#5E0A12] text-ivory font-heading flex desk:flex-col items-center justify-center gap-2 desk:gap-0.5 active:translate-y-0.5"
+                  className={`w-full desk:w-[96px] min-h-[50px] desk:h-[82px] rounded-xl desk:rounded-2xl bg-gradient-to-br from-[#E63946] via-[#B81D2B] to-[#7C0F19] border-2 desk:border-[3px] border-brass shadow-[0_4px_0_#5E0A12] text-ivory font-heading flex desk:flex-col items-center justify-center gap-2 desk:gap-0.5 active:translate-y-0.5 ${
+                    isPhase2Expired || readyToVoteIds.length >= nonMasterCount
+                      ? "ring-2 ring-brass-light animate-pulse"
+                      : ""
+                  }`}
                 >
-                  <span className="text-base">⚖️</span>
-                  <span className="text-sm desk:text-[11px] font-bold">
-                    เข้าสู่โหวต 1
+                  <span className="text-base">🗳️</span>
+                  <span className="text-xs desk:text-[11px] font-bold leading-tight text-center">
+                    ยืนยันเข้าโหวต ({readyToVoteIds.length}/{nonMasterCount})
                   </span>
                 </button>
-                <span className="hidden desk:block font-mono text-[9.5px] text-brass/80 mt-1">
-                  [ENTER]
-                </span>
               </div>
             </div>
           )}
 
-          {/* PHASE II — NON-MASTER / NON-HOST POV */}
-          {isPhase2 && !isMaster && !isHost && (
+          {/* PHASE II — NON-MASTER POV */}
+          {isPhase2 && !isMaster && (
             <div className="grid grid-cols-2 gap-2.5 w-full">
               <button
                 type="button"
                 disabled={busyAction}
                 onClick={() => {
                   playTactileSound("flip", soundEnabled);
-                  vibrate(15);
+                  vibrate(15, hapticsEnabled);
                   onAction("ping_hand");
                 }}
                 className={`min-h-[50px] rounded-xl border border-ink/15 border-b-[5px] px-3 py-2 flex flex-col items-center justify-center shadow-lg active:translate-y-0.5 ${
@@ -2250,7 +2572,7 @@ export function GameplayTabletop({
                 disabled={busyAction}
                 onClick={() => {
                   playTactileSound("pin", soundEnabled);
-                  vibrate(15);
+                  vibrate(15, hapticsEnabled);
                   onAction("toggle_ready_vote");
                 }}
                 className={`min-h-[50px] rounded-xl border border-ink/15 border-b-[5px] px-3 py-2 flex flex-col items-center justify-center shadow-lg active:translate-y-0.5 ${
@@ -2269,103 +2591,17 @@ export function GameplayTabletop({
             </div>
           )}
 
-          {/* VOTE 1 TRAY */}
-          {isVoteA &&
-            (hasVotedA ? (
+          {/* SINGLE-PHASE VOTE TRAY */}
+          {isVote &&
+            (hasVoted ? (
               <div className="rounded-xl bg-black/45 border border-brass/25 px-3.5 py-2.5 flex items-center justify-between gap-3">
                 <div>
                   <span className="block font-mono text-[10px] text-brass-light">
-                    VOTE 1 LOCKED
-                  </span>
-                  <strong className="font-heading text-sm">
-                    ✓ ลงคะแนนโหวต 1 แล้ว — รอเพื่อนที่เหลือ (
-                    {room.voteASubmittedIds.length}/{room.players.length})
-                  </strong>
-                </div>
-                <span className="text-xl">🗳️</span>
-              </div>
-            ) : (
-              <div className="flex flex-col desk:flex-row items-center justify-between gap-2.5 desk:gap-4">
-                <div
-                  data-coach-target="v1-ballots"
-                  className="grid grid-cols-2 gap-2.5 w-full desk:flex-1 rounded-xl"
-                >
-                  <button
-                    type="button"
-                    disabled={busyAction}
-                    onClick={() => {
-                      setV1Choice("suspect");
-                      playTactileSound("card", soundEnabled);
-                    }}
-                    className={`min-h-[54px] rounded-xl border border-b-[5px] border-b-red-700 px-3 py-2 flex flex-col items-center justify-center shadow-lg transition text-ink ${
-                      v1Choice === "suspect"
-                        ? "bg-gradient-to-b from-red-100 to-red-200 border-crimson ring-2 ring-crimson/80"
-                        : "bg-gradient-to-b from-[#FAF6EE] to-[#EAE1D1] border-ink/15"
-                    }`}
-                  >
-                    <span className="text-base">🎯</span>
-                    <span className="font-heading text-xs desk:text-sm font-bold text-crimson">
-                      สงสัย {guesser?.name ?? ""}
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    disabled={busyAction}
-                    onClick={() => {
-                      setV1Choice("clear");
-                      playTactileSound("card", soundEnabled);
-                    }}
-                    className={`min-h-[54px] rounded-xl border border-b-[5px] border-b-emeraldInk px-3 py-2 flex flex-col items-center justify-center shadow-lg transition text-ink ${
-                      v1Choice === "clear"
-                        ? "bg-gradient-to-b from-emerald-100 to-emerald-200 border-emeraldInk ring-2 ring-emeraldInk/80"
-                        : "bg-gradient-to-b from-[#FAF6EE] to-[#EAE1D1] border-ink/15"
-                    }`}
-                  >
-                    <span className="text-base">🛡️</span>
-                    <span className="font-heading text-xs desk:text-sm font-bold text-emeraldInk">
-                      ปล่อยผ่าน (บริสุทธิ์)
-                    </span>
-                  </button>
-                </div>
-                <div className="hidden desk:block w-px h-14 bg-brass/30 shrink-0" />
-                <button
-                  type="button"
-                  disabled={!v1Choice || busyAction}
-                  onClick={handleConfirmVoteA}
-                  className="w-full desk:w-[82px] min-h-[50px] desk:h-[82px] rounded-xl desk:rounded-full bg-gradient-to-br from-[#E63946] via-[#B81D2B] to-[#7C0F19] border-2 desk:border-[3px] border-brass shadow-[0_4px_0_#5E0A12] text-ivory font-heading flex desk:flex-col items-center justify-center gap-2 desk:gap-0.5 shrink-0 transition disabled:opacity-40 disabled:grayscale disabled:cursor-not-allowed active:translate-y-0.5"
-                >
-                  <span className="text-base">🗳️</span>
-                  <span className="text-sm desk:text-[11px] font-bold">
-                    ยืนยันโหวต
-                  </span>
-                </button>
-              </div>
-            ))}
-
-          {/* VOTE 2 TRAY */}
-          {isVoteB &&
-            (room.tieCandidates && currentPlayerId !== room.guesserId ? (
-              <div className="rounded-xl bg-black/45 border border-brass/25 px-3.5 py-2.5 flex items-center justify-between gap-3">
-                <div>
-                  <span className="block font-mono text-[10px] text-brass-light">
-                    TIE-BREAKER
-                  </span>
-                  <strong className="font-heading text-sm">
-                    ⚖️ คะแนนเสมอกัน! รอ {guesser?.name ?? "ผู้ทายถูก"}{" "}
-                    ชี้ขาดผล...
-                  </strong>
-                </div>
-                <span className="text-xl">⚖️</span>
-              </div>
-            ) : !room.tieCandidates && hasVotedB ? (
-              <div className="rounded-xl bg-black/45 border border-brass/25 px-3.5 py-2.5 flex items-center justify-between gap-3">
-                <div>
-                  <span className="block font-mono text-[10px] text-brass-light">
-                    VOTE 2 LOCKED
+                    VOTE LOCKED
                   </span>
                   <strong className="font-heading text-sm">
                     ✓ ยืนยันการชี้ตัวแล้ว — รอเพื่อนที่เหลือ (
-                    {room.voteBSubmittedIds.length}/{room.players.length})
+                    {room.voteSubmittedIds.length}/{room.players.length})
                   </strong>
                 </div>
                 <span className="text-xl">⚖️</span>
@@ -2375,19 +2611,17 @@ export function GameplayTabletop({
                 <div className="w-full desk:flex-1 rounded-xl bg-black/45 border border-brass/25 px-3.5 py-2.5 flex items-center justify-between gap-3">
                   <div className="min-w-0">
                     <span className="block font-mono text-[10px] text-brass/85">
-                      {room.tieCandidates
-                        ? "ผู้ต้องสงสัยที่คุณชี้ขาด"
-                        : "ผู้ต้องสงสัยที่คุณเลือก"}
+                      ผู้ต้องสงสัยที่คุณเลือก
                     </span>
                     <strong className="font-heading text-sm truncate block">
-                      {selectedV2Candidate
-                        ? `ชี้ตัว “${selectedV2Candidate.name}”`
+                      {selectedVoteCandidate
+                        ? `ชี้ตัว “${selectedVoteCandidate.name}”`
                         : "แตะการ์ดด้านบนเพื่อเลือก"}
                     </strong>
                   </div>
                   <span
                     className={`text-xl ${
-                      selectedV2Candidate ? "opacity-100" : "opacity-40"
+                      selectedVoteCandidate ? "opacity-100" : "opacity-40"
                     }`}
                   >
                     🎯
@@ -2396,62 +2630,101 @@ export function GameplayTabletop({
                 <div className="hidden desk:block w-px h-14 bg-brass/30 shrink-0" />
                 <button
                   type="button"
-                  disabled={!v2TargetId || busyAction}
-                  onClick={handleConfirmVoteB}
-                  className="w-full desk:w-[82px] min-h-[50px] desk:h-[82px] rounded-xl desk:rounded-full bg-gradient-to-br from-[#E63946] via-[#B81D2B] to-[#7C0F19] border-2 desk:border-[3px] border-brass shadow-[0_4px_0_#5E0A12] text-ivory font-heading flex desk:flex-col items-center justify-center gap-2 desk:gap-0.5 shrink-0 transition disabled:opacity-40 disabled:grayscale disabled:cursor-not-allowed active:translate-y-0.5"
+                  disabled={!voteTargetId || busyAction}
+                  onClick={handleConfirmVote}
+                  className="w-full desk:w-[96px] min-h-[50px] desk:h-[82px] rounded-xl desk:rounded-2xl bg-gradient-to-br from-[#E63946] via-[#B81D2B] to-[#7C0F19] border-2 desk:border-[3px] border-brass shadow-[0_4px_0_#5E0A12] text-ivory font-heading flex desk:flex-col items-center justify-center gap-2 desk:gap-0.5 shrink-0 transition disabled:opacity-40 disabled:grayscale disabled:cursor-not-allowed active:translate-y-0.5"
                 >
                   <span className="text-base">⚖️</span>
                   <span className="text-sm desk:text-[11px] font-bold">
-                    {room.tieCandidates ? "ชี้ขาดผล" : "ชี้ตัวคนนี้"}
+                    ยืนยันโหวต
                   </span>
                 </button>
               </div>
             ))}
 
-          {/* VERDICT / TIMEOUT TRAY */}
+          {/* VERDICT SEALED TRAY (MASTER-ONLY REVEAL AUTHORIZATION) */}
+          {isVerdictSealed && (
+            <div className="flex items-center justify-center">
+              {isMaster ? (
+                <button
+                  type="button"
+                  data-coach-target="reveal-verdict-btn"
+                  disabled={busyAction}
+                  onClick={() => {
+                    playTactileSound("reveal", soundEnabled);
+                    vibrate([25, 40, 25], hapticsEnabled);
+                    onAction("reveal_verdict");
+                  }}
+                  className="w-full min-h-[54px] rounded-xl bg-gradient-to-b from-[#E63946] to-[#B81D2B] border-2 border-brass border-b-[5px] border-b-[#6E0E17] text-ivory px-5 py-2.5 flex items-center justify-center gap-2 font-heading text-base font-bold shadow-xl active:translate-y-0.5"
+                >
+                  <span>🔓</span>
+                  <span>อนุญาตเปิดการ์ดเฉลย (Reveal Insider)</span>
+                </button>
+              ) : (
+                <div className="w-full rounded-xl bg-black/45 border border-brass/30 px-4 py-3 text-center font-heading text-sm text-brass-light">
+                  🔒 รอ Master กดอนุญาตเปิดการ์ดเฉลย...
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* VERDICT / TIMEOUT TRAY (HOST CONTROLS NEXT ROUND) */}
           {isVerdict && (
             <div className="flex flex-col desk:flex-row items-center justify-between gap-2.5">
               {isHost ? (
-                <button
-                  type="button"
-                  disabled={busyAction}
-                  onClick={() => {
-                    finishTrainingAutoDisable();
-                    playTactileSound("flip", soundEnabled);
-                    onAction("return_lobby");
-                  }}
-                  className="w-full desk:flex-1 min-h-[50px] rounded-xl bg-gradient-to-b from-[#FAF6EE] to-[#EAE1D1] text-ink border border-ink/15 border-b-[5px] border-b-[#B88324] px-4 py-2.5 flex items-center justify-center gap-2 font-heading text-sm font-bold shadow-lg active:translate-y-0.5"
-                >
-                  <span>🪑</span>
-                  <span>กลับโต๊ะ Lobby</span>
-                </button>
+                <>
+                  <button
+                    type="button"
+                    disabled={busyAction}
+                    onClick={() => {
+                      finishTrainingAutoDisable();
+                      playTactileSound("flip", soundEnabled);
+                      onAction("return_lobby");
+                    }}
+                    className="w-full desk:flex-1 min-h-[50px] rounded-xl bg-gradient-to-b from-[#FAF6EE] to-[#EAE1D1] text-ink border border-ink/15 border-b-[5px] border-b-[#B88324] px-4 py-2.5 flex items-center justify-center gap-2 font-heading text-sm font-bold shadow-lg active:translate-y-0.5"
+                  >
+                    <span>🪑</span>
+                    <span>กลับโต๊ะ Lobby</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busyAction}
+                    onClick={() => {
+                      finishTrainingAutoDisable();
+                      playTactileSound("shuffle", soundEnabled);
+                      onAction("start_round");
+                    }}
+                    className="w-full desk:flex-[1.4] min-h-[52px] rounded-xl bg-gradient-to-b from-[#E63946] to-[#B81D2B] border border-brass border-b-[5px] border-b-[#6E0E17] text-ivory px-5 py-2.5 flex items-center justify-center gap-2 font-heading text-sm font-bold shadow-xl active:translate-y-0.5 disabled:opacity-65"
+                  >
+                    <span>🔄</span>
+                    <span>
+                      เล่นรอบถัดไป ({room.masterMode === "random" ? "สุ่ม Master" : "สลับ Master"})
+                    </span>
+                  </button>
+                </>
               ) : (
-                <button
-                  type="button"
-                  onClick={() => {
-                    finishTrainingAutoDisable();
-                    router.push("/");
-                  }}
-                  className="w-full desk:flex-1 min-h-[50px] rounded-xl bg-gradient-to-b from-[#FAF6EE] to-[#EAE1D1] text-ink border border-ink/15 border-b-[5px] border-b-[#B88324] px-4 py-2.5 flex items-center justify-center gap-2 font-heading text-sm font-bold shadow-lg active:translate-y-0.5"
-                >
-                  <span>🏠</span>
-                  <span>กลับหน้าหลัก</span>
-                </button>
+                <>
+                  <button
+                    type="button"
+                    disabled={busyAction}
+                    onClick={() => {
+                      finishTrainingAutoDisable();
+                      if (onLeaveGame) onLeaveGame();
+                      else {
+                        onAction("leave_room");
+                        router.push("/");
+                      }
+                    }}
+                    className="w-full desk:flex-1 min-h-[50px] rounded-xl bg-gradient-to-b from-[#FAF6EE] to-[#EAE1D1] text-ink border border-ink/15 border-b-[5px] border-b-[#B88324] px-4 py-2.5 flex items-center justify-center gap-2 font-heading text-sm font-bold shadow-lg active:translate-y-0.5"
+                  >
+                    <span>🏠</span>
+                    <span>ออกจากห้องกลับหน้าหลัก</span>
+                  </button>
+                  <div className="w-full desk:flex-[1.4] min-h-[50px] rounded-xl bg-black/45 border border-dashed border-brass/35 text-brass-light px-4 py-2.5 flex items-center justify-center font-heading text-sm font-semibold">
+                    ⏳ รอ Host กดเริ่มรอบถัดไปหรือกลับ Lobby...
+                  </div>
+                </>
               )}
-
-              <button
-                type="button"
-                disabled={busyAction}
-                onClick={() => {
-                  finishTrainingAutoDisable();
-                  playTactileSound("shuffle", soundEnabled);
-                  onAction("start_round");
-                }}
-                className="w-full desk:flex-[1.4] min-h-[52px] rounded-xl bg-gradient-to-b from-[#E63946] to-[#B81D2B] border border-brass border-b-[5px] border-b-[#6E0E17] text-ivory px-5 py-2.5 flex items-center justify-center gap-2 font-heading text-sm font-bold shadow-xl active:translate-y-0.5 disabled:opacity-65"
-              >
-                <span>🔄</span>
-                <span>เล่นรอบถัดไป (สลับ Master)</span>
-              </button>
             </div>
           )}
         </section>
@@ -2549,7 +2822,7 @@ export function GameplayTabletop({
           }}
           className="fixed inset-0 z-[70] bg-black/75 flex items-center justify-center p-4"
         >
-          <div className="w-full max-w-xs rounded-2xl bg-ivory text-ink p-5 border-2 border-brass shadow-2xl flex flex-col gap-2.5">
+          <div className="w-full max-w-xs rounded-2xl bg-ivory text-ink p-5 border-2 border-brass shadow-2xl flex flex-col gap-2">
             <div className="flex items-center justify-between border-b border-ink/15 pb-2">
               <h3 className="font-heading text-lg font-bold">☰ เมนูเกม</h3>
               <button
@@ -2566,21 +2839,53 @@ export function GameplayTabletop({
                 playTactileSound("flip", !soundEnabled);
                 onToggleSound();
               }}
-              className="w-full min-h-[48px] px-4 rounded-xl bg-white border border-ink/15 font-heading text-sm font-bold flex items-center justify-between"
+              className="w-full min-h-[44px] px-4 rounded-xl bg-white border border-ink/15 font-heading text-sm font-bold flex items-center justify-between"
             >
               <span>เสียงเอฟเฟกต์</span>
               <span>{soundEnabled ? "🔊 ON" : "🔇 OFF"}</span>
             </button>
+            {onToggleHaptics && (
+              <button
+                type="button"
+                onClick={onToggleHaptics}
+                className="w-full min-h-[44px] px-4 rounded-xl bg-white border border-ink/15 font-heading text-sm font-bold flex items-center justify-between"
+              >
+                <span>สั่นเตือนเวลา</span>
+                <span>{hapticsEnabled ? "📳 ON" : "OFF"}</span>
+              </button>
+            )}
+            {onToggleTableAudio && (
+              <button
+                type="button"
+                onClick={onToggleTableAudio}
+                className="w-full min-h-[44px] px-4 rounded-xl bg-white border border-ink/15 font-heading text-sm font-bold flex items-center justify-between"
+              >
+                <span>โหมดเสียงวงโต๊ะ</span>
+                <span>{tableAudioOnly ? "🎙️ เฉพาะ Host/Master" : "ทุกเครื่อง"}</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => {
                 playTactileSound("card", soundEnabled);
                 onToggleTraining();
               }}
-              className="w-full min-h-[48px] px-4 rounded-xl bg-white border border-ink/15 font-heading text-sm font-bold flex items-center justify-between"
+              className="w-full min-h-[44px] px-4 rounded-xl bg-white border border-ink/15 font-heading text-sm font-bold flex items-center justify-between"
             >
               <span>โหมดฝึกสอน</span>
               <span>{trainingEnabled ? "🎓 ON" : "OFF"}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setMenuOpen(false);
+                setShareModalOpen(true);
+                playTactileSound("card", soundEnabled);
+              }}
+              className="w-full min-h-[44px] px-4 rounded-xl bg-white border border-ink/15 font-heading text-sm font-bold flex items-center justify-between"
+            >
+              <span>📤 QR เชิญเพื่อนเข้าวง</span>
+              <span>→</span>
             </button>
             <button
               type="button"
@@ -2594,7 +2899,7 @@ export function GameplayTabletop({
                 setPickingKickTarget(true);
                 playTactileSound("flip", soundEnabled);
               }}
-              className="w-full min-h-[48px] px-4 rounded-xl bg-white border border-ink/15 font-heading text-sm font-bold flex items-center justify-between disabled:opacity-45"
+              className="w-full min-h-[44px] px-4 rounded-xl bg-white border border-ink/15 font-heading text-sm font-bold flex items-center justify-between disabled:opacity-45"
             >
               <span>👢 เสนอโหวตเตะ</span>
               <span>→</span>
@@ -2606,7 +2911,7 @@ export function GameplayTabletop({
                 setRulesOpen(true);
                 playTactileSound("card", soundEnabled);
               }}
-              className="w-full min-h-[48px] px-4 rounded-xl bg-white border border-ink/15 font-heading text-sm font-bold flex items-center justify-between"
+              className="w-full min-h-[44px] px-4 rounded-xl bg-white border border-ink/15 font-heading text-sm font-bold flex items-center justify-between"
             >
               <span>📖 กติกาการเล่น</span>
               <span>→</span>
@@ -2614,10 +2919,78 @@ export function GameplayTabletop({
             <button
               type="button"
               onClick={handleRequestExit}
-              className="mt-1 w-full min-h-[48px] px-4 rounded-xl bg-crimson/10 border border-crimson/40 text-crimson font-heading text-sm font-bold"
+              className="mt-1 w-full min-h-[44px] px-4 rounded-xl bg-crimson/10 border border-crimson/40 text-crimson font-heading text-sm font-bold"
             >
               ← {isHost && isVerdict ? "กลับโต๊ะ Lobby" : "ออกจากห้อง"}
             </button>
+          </div>
+        </div>
+      )}
+
+      {/* ================================================================
+           IN-GAME QR / INVITE MODAL
+           ================================================================ */}
+      {shareModalOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="แชร์ลิงก์และ QR Code ห้องเกม"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setShareModalOpen(false);
+          }}
+          className="fixed inset-0 z-[80] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
+        >
+          <div className="w-full max-w-sm rounded-2xl bg-ivory text-ink border-2 border-brass shadow-2xl p-5 flex flex-col gap-3">
+            <div className="flex items-center justify-between border-b border-ink/15 pb-2">
+              <h3 className="font-heading text-base font-bold">
+                📤 เชิญเพื่อนเข้าห้อง {room.code}
+              </h3>
+              <button
+                type="button"
+                onClick={() => setShareModalOpen(false)}
+                aria-label="ปิดหน้าต่างแชร์"
+                className="min-w-[40px] min-h-[40px] rounded-full bg-ink/10 font-bold"
+              >
+                ✕
+              </button>
+            </div>
+            <div className="flex flex-col items-center gap-2 p-3 rounded-xl bg-white border border-brass/40">
+              {qrDataUrl && (
+                <img
+                  src={qrDataUrl}
+                  alt={`QR Code สำหรับเข้าห้อง ${room.code}`}
+                  className="w-40 h-40 rounded-lg"
+                />
+              )}
+              <span className="font-mono text-xs font-bold text-crimson">
+                รหัสห้อง: {room.code}
+              </span>
+              <span className="text-[11px] text-ink-soft text-center">
+                เพื่อนที่เข้ามาระหว่างเกมจะเข้าคิวรอรอบถัดไปให้อัตโนมัติ
+              </span>
+            </div>
+            <div className="flex gap-1.5">
+              <input
+                type="text"
+                readOnly
+                value={inviteUrl}
+                onFocus={(e) => e.currentTarget.select()}
+                className="flex-1 min-w-0 px-2.5 py-2 rounded-lg border border-ink/20 bg-white font-mono text-xs"
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  if (navigator.clipboard?.writeText) {
+                    navigator.clipboard.writeText(inviteUrl).catch(() => {});
+                  }
+                  setModalCopied(true);
+                  setTimeout(() => setModalCopied(false), 1800);
+                }}
+                className="px-3 rounded-lg bg-[#230E12] text-brass-light font-heading text-xs font-bold shrink-0"
+              >
+                {modalCopied ? "✓ คัดลอกแล้ว" : "📋 คัดลอก"}
+              </button>
+            </div>
           </div>
         </div>
       )}
@@ -2640,7 +3013,7 @@ export function GameplayTabletop({
               ออกจากห้องที่กำลังเล่น?
             </h3>
             <p className="text-sm text-ink-soft mt-1.5 font-body">
-              หากออกกลางคันอาจกระทบกับเพื่อนในโต๊ะที่กำลังเล่นรอบนี้
+              ระบบจะนำชื่อคุณออกจากโต๊ะและปรับสมดุลเกมให้เพื่อนเล่นต่อได้อัตโนมัติ
               คุณต้องการออกจากห้องกลับหน้าหลักหรือไม่?
             </p>
             <div className="mt-4 flex gap-2.5">
@@ -2655,8 +3028,11 @@ export function GameplayTabletop({
                 type="button"
                 onClick={() => {
                   setConfirmExitOpen(false);
-                  onAction("leave_room");
-                  router.push("/");
+                  if (onLeaveGame) onLeaveGame();
+                  else {
+                    onAction("leave_room");
+                    router.push("/");
+                  }
                 }}
                 className="flex-1 min-h-[48px] rounded-xl bg-crimson text-ivory font-heading text-sm font-bold shadow"
               >
@@ -2684,7 +3060,7 @@ export function GameplayTabletop({
             <div className="flex justify-between items-center border-b border-ink/15 pb-2">
               <div>
                 <span className="font-mono text-[10px] font-bold text-emeraldInk">
-                  PHASE I COMPLETE
+                  PHASE I COMPLETE • หยุดเวลาชั่วคราว
                 </span>
                 <h3 className="font-heading text-lg font-bold">
                   ใครเป็นผู้พูดคำลับถูก?
@@ -2700,7 +3076,7 @@ export function GameplayTabletop({
               </button>
             </div>
             <p className="text-xs sm:text-sm text-ink-soft mt-2 font-body">
-              เลือกชื่อผู้เล่นที่ทายคำลับถูกเพื่อพลิกนาฬิกาเข้าสู่ Phase II
+              เลือกชื่อผู้เล่นที่ทายคำลับถูกเพื่อเข้าสู่ช่วงเจรจาจับผิด (Phase II)
             </p>
             <div className="grid grid-cols-2 gap-2.5 mt-4">
               {room.players

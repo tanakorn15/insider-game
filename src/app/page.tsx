@@ -282,6 +282,7 @@ export default function HomePage() {
 
   const [apiError, setApiError] = useState("");
   const [loading, setLoading] = useState<"create" | "join" | null>(null);
+  const [lastRoomCode, setLastRoomCode] = useState<string | null>(null);
 
   useEffect(() => {
     const savedName = localStorage.getItem("insider_player_name");
@@ -289,6 +290,11 @@ export default function HomePage() {
 
     const savedSound = localStorage.getItem("insider_sfx");
     if (savedSound === "off") setSoundEnabled(false);
+
+    const savedLastRoom = localStorage.getItem("insider_last_room");
+    if (savedLastRoom && localStorage.getItem(`insider_session_${savedLastRoom}`)) {
+      setLastRoomCode(savedLastRoom);
+    }
 
     const params = new URLSearchParams(window.location.search);
     const joinParam = params.get("join");
@@ -406,6 +412,19 @@ export default function HomePage() {
 
   function handleCodeChange(idx: number, raw: string) {
     const cleaned = raw.toUpperCase().replace(/[^A-Z0-9]/g, "");
+    if (cleaned.length > 1) {
+      const next = [...codeChars];
+      const chars = cleaned.slice(0, 4 - idx).split("");
+      chars.forEach((ch, offset) => {
+        next[idx + offset] = ch;
+      });
+      setCodeChars(next);
+      setCodeError("");
+      setApiError("");
+      const focusIdx = Math.min(idx + chars.length, 3);
+      codeBoxRefs.current[focusIdx]?.focus();
+      return;
+    }
     const nextChar = cleaned.slice(0, 1);
     const next = [...codeChars];
     next[idx] = nextChar;
@@ -462,6 +481,7 @@ export default function HomePage() {
       if (!res.ok) throw new Error(data.error || "สร้างห้องไม่สำเร็จ");
 
       localStorage.setItem("insider_player_name", cleanName);
+      localStorage.setItem("insider_last_room", data.roomCode);
       localStorage.setItem(
         `insider_session_${data.roomCode}`,
         JSON.stringify({ playerId: data.playerId, playerToken: data.playerToken })
@@ -512,6 +532,7 @@ export default function HomePage() {
       if (!res.ok) throw new Error(data.error || "เข้าห้องไม่สำเร็จ");
 
       localStorage.setItem("insider_player_name", cleanName);
+      localStorage.setItem("insider_last_room", data.roomCode);
       localStorage.setItem(
         `insider_session_${data.roomCode}`,
         JSON.stringify({ playerId: data.playerId, playerToken: data.playerToken })
@@ -550,7 +571,7 @@ export default function HomePage() {
                   <div className="hero-top-meta font-mono-jb">
                     <span className="hero-top-badge">
                       <span className="hero-brass-dot" />
-                      DISCORD VOICE TABLETOP
+                      CIRCLE &amp; VOICE TABLETOP
                     </span>
                     <div className="hero-meta-right">
                       <button
@@ -1295,8 +1316,27 @@ export default function HomePage() {
                       TABLETOP BRIEFING
                     </h1>
                     <p className="hero-title-sub">
-                      บอร์ดเกมจับไต๋สำหรับคุยเสียงผ่าน Discord — ไร้จอกลาง
+                      บอร์ดเกมจับไต๋สำหรับตั้งวงเล่นด้วยกันหรือคุยเสียง — ไร้จอกลาง
                     </p>
+                    {lastRoomCode && (
+                      <button
+                        type="button"
+                        onClick={() => router.push(`/room/${lastRoomCode}`)}
+                        style={{
+                          marginTop: "6px",
+                          padding: "4px 12px",
+                          borderRadius: "999px",
+                          border: "1px solid rgba(217,164,65,0.65)",
+                          background: "rgba(217,164,65,0.16)",
+                          color: "#F2CA74",
+                          fontSize: "11px",
+                          fontWeight: 700,
+                          cursor: "pointer",
+                        }}
+                      >
+                        ↩ กลับเข้าวงล่าสุด ({lastRoomCode})
+                      </button>
+                    )}
                   </div>
 
                   {/* Interactive Role Tooltip Bar */}
@@ -1643,7 +1683,7 @@ export default function HomePage() {
                             : "เปิดโต๊ะใหม่ (4–8 คน)"}
                         </span>
                         <span className="desktop-create-sub font-mono-jb">
-                          CREATE ROOM &amp; INVITE VIA DISCORD
+                          CREATE ROOM &amp; INVITE VIA QR OR LINK
                         </span>
                       </span>
                     </button>
@@ -1702,7 +1742,7 @@ export default function HomePage() {
                     </div>
 
                     <p className="ticket-helper-text">
-                      พิมพ์หรือวางรหัส 4 หลักจากห้องเสียง Discord เพื่อเข้าร่วมทันที
+                      พิมพ์หรือวางรหัส 4 หลักจากเพื่อนในวง หรือสแกน QR เพื่อเข้าร่วมทันที
                     </p>
 
                     {codeError && (
