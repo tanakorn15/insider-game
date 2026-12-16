@@ -580,7 +580,7 @@ describe("GameplayTabletop UX/UI — Real-Life Circle Flow Across All Phases", (
 
       expect(screen.getByText(/ก้อง ไม่ใช่ Insider!/i)).toBeInTheDocument();
       expect(screen.getByText(/ฝ่าย INSIDER ชนะรอบนี้แล้ว!/i)).toBeInTheDocument();
-      expect(screen.getByText(/ใครคือ INSIDER ตัวจริงที่ชนะรอบนี้/i)).toBeInTheDocument();
+      expect(screen.getByText(/ใครคือ INSIDER ตัวจริง\?/i)).toBeInTheDocument();
       expect(screen.queryByRole("button", { name: /เฉลยชื่อ Insider ตัวจริง/i })).toBeNull();
 
       // Case B: Tie vote -> announces tie miss & Insider victory, Master reveals Insider
@@ -669,7 +669,7 @@ describe("GameplayTabletop UX/UI — Real-Life Circle Flow Across All Phases", (
 
       expect(screen.getByText(/INSIDER ชนะ!/i)).toBeInTheDocument();
       expect(screen.getByText(/ก้อง \(3 เสียง\)/i)).toBeInTheDocument();
-      expect(screen.getByText(/❌ ไม่ใช่ Insider/i)).toBeInTheDocument();
+      expect(screen.getByText(/ไม่ใช่ Insider/i)).toBeInTheDocument();
       const insiderRevealLabel = screen.getByText(/INSIDER ตัวจริงคือ/i);
       expect(insiderRevealLabel).toBeInTheDocument();
       expect(
@@ -678,16 +678,16 @@ describe("GameplayTabletop UX/UI — Real-Life Circle Flow Across All Phases", (
       expect(screen.getByText("หมูกระทะ")).toBeInTheDocument();
       expect(screen.getByText(/ชาวบ้านชนะ: 1/i)).toBeInTheDocument();
 
-      // Switch to detailed vote breakdown page & back
+      // Switch to detailed vote breakdown tab inside card & back
       await user.click(
-        screen.getByRole("button", { name: /ดูรายละเอียดใครโหวตใคร/i })
+        screen.getByRole("button", { name: /ใครโหวตใคร/i })
       );
       expect(screen.getByText(/ใครโหวตใครบ้าง/i)).toBeInTheDocument();
       expect(screen.getByText("3 เสียง")).toBeInTheDocument();
       expect(screen.getByText("1 เสียง")).toBeInTheDocument();
 
       await user.click(
-        screen.getByRole("button", { name: /กลับหน้าเฉลย Insider/i })
+        screen.getByRole("button", { name: /ผลเฉลย/i })
       );
       expect(screen.getByText(/INSIDER ตัวจริงคือ/i)).toBeInTheDocument();
 

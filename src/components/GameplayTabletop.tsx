@@ -1050,39 +1050,33 @@ export function GameplayTabletop({
   }
 
   function renderVerdictStepBar(activeStep: 1 | 2 | 3) {
-    const steps: Array<{ num: 1 | 2 | 3; label: string }> = [
-      { num: 1, label: "1. ผลโหวต" },
-      { num: 2, label: "2. ตรวจผู้ถูกโหวต" },
-      { num: 3, label: "3. เฉลย Insider" },
-    ];
+    const stepLabels: Record<1 | 2 | 3, string> = {
+      1: "STEP 1 / 3 • ผลโหวต",
+      2: "STEP 2 / 3 • ตรวจผู้ต้องสงสัย",
+      3: "STEP 3 / 3 • เฉลยตัวจริง",
+    };
     return (
       <div
         aria-label="ขั้นตอนการเฉลย"
-        className="flex items-center justify-center gap-1.5 flex-wrap"
+        className="flex items-center justify-center gap-2.5 text-brass-light/85"
       >
-        {steps.map((s, idx) => {
-          const isDone = s.num < activeStep;
-          const isActive = s.num === activeStep;
-          return (
-            <div key={s.num} className="flex items-center gap-1.5">
-              <span
-                className={`px-2.5 py-0.5 rounded-full border font-heading text-[11px] font-bold ${
-                  isActive
-                    ? "bg-brass text-[#1A1108] border-ivory/75 shadow"
-                    : isDone
-                    ? "bg-emerald-950/75 text-emerald-300 border-emerald-400/50"
-                    : "bg-black/45 text-ivory/50 border-brass/25"
-                }`}
-              >
-                {isDone ? "✓ " : ""}
-                {s.label}
-              </span>
-              {idx < steps.length - 1 && (
-                <span className="text-ivory/35 text-xs">→</span>
-              )}
-            </div>
-          );
-        })}
+        <div className="flex items-center gap-1" aria-hidden="true">
+          {[1, 2, 3].map((n) => (
+            <span
+              key={n}
+              className={`h-1.5 rounded-full transition-all ${
+                n === activeStep
+                  ? "w-4 bg-brass"
+                  : n < activeStep
+                  ? "w-1.5 bg-brass/70"
+                  : "w-1.5 bg-ivory/25"
+              }`}
+            />
+          ))}
+        </div>
+        <span className="font-mono text-[10px] tracking-[0.14em] uppercase">
+          {stepLabels[activeStep]}
+        </span>
       </div>
     );
   }
@@ -1099,14 +1093,14 @@ export function GameplayTabletop({
   ) {
     if (groups.length === 0) {
       return (
-        <div className="text-xs text-ink-soft italic text-center py-2">
+        <div className="text-xs text-ink-soft italic text-center py-3">
           ไม่มีข้อมูลการลงคะแนน
         </div>
       );
     }
 
     return (
-      <div className="flex flex-col gap-2 max-h-[220px] desk:max-h-[250px] overflow-y-auto pr-0.5">
+      <div className="divide-y divide-ink/10 max-h-[220px] desk:max-h-[250px] overflow-y-auto pr-0.5">
         {groups.map((g) => {
           const isTop =
             !g.isAbstain &&
@@ -1123,52 +1117,46 @@ export function GameplayTabletop({
           return (
             <div
               key={g.targetName}
-              className={`rounded-xl border px-3 py-2 flex flex-col gap-1.5 ${
-                isInsiderGroup
-                  ? "bg-crimson/10 border-crimson/60"
-                  : isTop
-                  ? "bg-amber-50 border-brass/75"
-                  : g.isAbstain
-                  ? "bg-ink/5 border-ink/15"
-                  : "bg-white/70 border-ink/15"
+              className={`py-2 px-1 flex flex-col gap-1 ${
+                isInsiderGroup ? "bg-crimson/[0.06] rounded-lg px-2" : ""
               }`}
             >
               <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5 min-w-0">
-                  <strong className="font-heading text-xs sm:text-sm text-ink truncate">
-                    {g.isAbstain ? "⏳ งดออกเสียง (หมดเวลา)" : g.targetName}
+                <div className="flex items-center gap-2 min-w-0">
+                  <strong className="font-heading text-sm text-ink truncate">
+                    {g.isAbstain ? "งดออกเสียง (หมดเวลา)" : g.targetName}
                   </strong>
                   {isInsiderGroup && (
-                    <span className="px-1.5 py-0.5 rounded bg-crimson text-ivory font-mono text-[10px] font-bold shrink-0">
-                      👁️ INSIDER
+                    <span className="px-1.5 py-0.5 border border-crimson text-crimson font-mono text-[9.5px] font-bold uppercase tracking-wider shrink-0">
+                      INSIDER
                     </span>
                   )}
                   {isTop && !isInsiderGroup && (
-                    <span className="px-1.5 py-0.5 rounded bg-brass/25 text-[#7A5311] border border-brass/50 font-heading text-[10px] font-bold shrink-0">
-                      {options.isTie ? "⚖️ เสมอ" : "🎯 โหวตสูงสุด"}
+                    <span className="px-1.5 py-0.5 border border-ink/35 text-ink-soft font-mono text-[9.5px] font-bold shrink-0">
+                      {options.isTie ? "เสมอ" : "สูงสุด"}
                     </span>
                   )}
                 </div>
-                <span className="px-2 py-0.5 rounded-full bg-ink text-ivory font-mono text-[11px] font-bold shrink-0">
+                <span className="font-mono text-xs font-bold text-ink shrink-0">
                   {g.count} เสียง
                 </span>
               </div>
 
-              <div className="flex flex-wrap items-center gap-1 text-[11px] text-ink-soft">
-                <span className="font-semibold">
-                  {g.isAbstain ? "ผู้ที่ไม่ได้โหวต:" : "โหวตโดย:"}
-                </span>
+              <div className="text-[11.5px] text-ink-soft leading-snug">
+                <span>{g.isAbstain ? "ผู้ที่ไม่ได้โหวต: " : "โหวตโดย "}</span>
                 {g.voters.map((v, idx) => (
-                  <span
-                    key={`${g.targetName}-${v.voterName}-${idx}`}
-                    className={`px-1.5 py-0.5 rounded border font-heading font-semibold ${
-                      options.revealInsider && v.hit
-                        ? "bg-emeraldInk/15 border-emeraldInk/50 text-emeraldInk"
-                        : "bg-white/80 border-ink/15 text-ink"
-                    }`}
-                  >
-                    {v.voterName}
-                    {options.revealInsider && v.hit ? " ✓" : ""}
+                  <span key={`${g.targetName}-${v.voterName}-${idx}`}>
+                    {idx > 0 && ", "}
+                    <span
+                      className={
+                        options.revealInsider && v.hit
+                          ? "font-semibold text-emeraldInk"
+                          : "font-medium text-ink"
+                      }
+                    >
+                      {v.voterName}
+                      {options.revealInsider && v.hit ? " ✓" : ""}
+                    </span>
                   </span>
                 ))}
               </div>
@@ -2371,257 +2359,282 @@ export function GameplayTabletop({
             </div>
           )}
 
-          {/* -------------------- VIEW 3A: VERDICT STEP 1 — VOTE SUMMARY (SEALED) -------------------- */}
+          {/* -------------------- VIEW 3A: VERDICT STEP 1 — BALLOT TALLY CARD -------------------- */}
           {isVerdictSealed && room.sealedVerdict && (
-            <div className="my-auto w-full max-w-lg mx-auto flex flex-col items-center gap-3">
+            <div className="my-auto w-full max-w-md mx-auto flex flex-col items-center gap-2.5">
               {renderVerdictStepBar(1)}
 
-              {/* Primary Callout: Who received the most votes */}
-              <div className="w-full rounded-2xl border-2 border-brass bg-gradient-to-b from-[#2A1418]/95 to-[#180A0D]/95 px-4 py-3 text-center shadow-xl flex flex-col items-center gap-1">
-                <span className="font-heading text-xs text-brass-light font-semibold">
-                  {room.sealedVerdict.isTie
-                    ? "⚖️ คะแนนโหวตสูงสุดเสมอกัน"
-                    : "🎯 ผู้ที่ถูกโหวตมากที่สุด"}
-                </span>
-                <strong className="font-heading text-xl desk:text-2xl font-bold text-ivory">
-                  {room.sealedVerdict.isTie
-                    ? room.sealedVerdict.tiedNames.join(", ") || "—"
-                    : room.sealedVerdict.accusedName ?? "—"}
-                </strong>
-                <span className="px-2.5 py-0.5 rounded-full bg-crimson/25 border border-crimson/60 text-red-200 font-mono text-xs font-bold">
-                  {room.sealedVerdict.isTie
-                    ? `คนละ ${sealedMaxVotes} เสียง`
-                    : `${sealedMaxVotes} เสียง`}
-                </span>
-              </div>
-
-              {/* Who voted for whom (Grouped by Target, sorted highest -> lowest) */}
-              <div className="w-full p-3 bg-gradient-to-b from-[#F8F3EA] to-[#EAE1D1] text-ink border border-[#D5CAB6] border-b-4 border-b-[#C5B9A3] rounded-2xl flex flex-col gap-2 shadow-xl">
-                <div className="flex items-center justify-between border-b border-ink/15 pb-1.5">
-                  <span className="font-heading text-xs sm:text-sm font-bold text-ink">
-                    🗳️ ใครโหวตใครบ้าง
-                  </span>
-                  <span className="font-mono text-[11px] text-ink-soft">
-                    ทั้งหมด {room.sealedVerdict.voteBreakdown.length} เสียง
-                  </span>
+              <div className="w-full rounded-2xl bg-gradient-to-b from-[#FAF6EE] to-[#EDE4D3] text-ink border border-[#D8CCB6] border-b-4 border-b-[#B5A58B] shadow-[0_20px_44px_rgba(0,0,0,0.65)] overflow-hidden">
+                <div className="px-4 py-2.5 border-b border-ink/12 flex items-center justify-between text-[10.5px] font-mono text-ink-soft">
+                  <span className="tracking-[0.14em] uppercase">BALLOT TALLY • CASE #{caseStr}</span>
+                  <span>{room.sealedVerdict.voteBreakdown.length} เสียง</span>
                 </div>
-                {renderGroupedVotes(groupedSealedVotes, {
-                  topName: room.sealedVerdict.accusedName,
-                  tiedNames: room.sealedVerdict.tiedNames,
-                  isTie: room.sealedVerdict.isTie,
-                  revealInsider: false,
-                })}
-              </div>
-            </div>
-          )}
 
-          {/* -------------------- VIEW 3B: VERDICT STEP 2 — CHECK ACCUSED (WRONG / TIE, INSIDER STILL SEALED) -------------------- */}
-          {isVerdictChecked && room.sealedVerdict && (
-            <div className="my-auto w-full max-w-lg mx-auto flex flex-col items-center gap-3.5">
-              {renderVerdictStepBar(2)}
-
-              {/* Clear Miss / Tie Verdict + Insider Wins Banner */}
-              <div className="w-full rounded-2xl border-2 border-crimson bg-gradient-to-b from-[#450F16]/95 to-[#22080C]/95 px-4 py-4 text-center shadow-2xl flex flex-col items-center gap-2">
-                <span className="px-3 py-0.5 rounded-full bg-crimson text-ivory font-heading text-xs font-bold tracking-wide">
-                  {room.sealedVerdict.isTie
-                    ? "⚖️ คะแนนเสมอกัน • ทายผิด!"
-                    : "❌ ทายผิดตัว!"}
-                </span>
-
-                <h2 className="font-heading text-xl desk:text-2xl font-bold text-ivory leading-snug">
-                  {room.sealedVerdict.isTie
-                    ? `${room.sealedVerdict.tiedNames.join(", ") || "—"} เสมอกัน (${sealedMaxVotes} เสียง)`
-                    : `${room.sealedVerdict.accusedName ?? "—"} ไม่ใช่ Insider!`}
-                </h2>
-
-                <p className="text-xs sm:text-sm text-ivory/85">
-                  {room.sealedVerdict.isTie
-                    ? "จับตัวไม่เด็ดขาด ตามกติกาถือว่าทายผิด"
-                    : `ถูกโหวตมากที่สุด ${sealedMaxVotes} เสียง แต่ไม่ใช่ไส้ศึกตัวจริง`}
-                </p>
-
-                <div className="mt-1 px-4 py-1.5 rounded-xl bg-black/50 border border-brass/70 text-brass-light font-heading text-sm sm:text-base font-bold">
-                  👁️ ฝ่าย INSIDER ชนะรอบนี้แล้ว!
-                </div>
-              </div>
-
-              {/* Compact Sealed Insider Box */}
-              <div
-                aria-label="ชื่อ Insider ตัวจริงยังปิดอยู่ รอ Master กดเฉลย"
-                className="w-full rounded-2xl border-2 border-dashed border-brass/70 bg-black/45 px-4 py-3.5 flex items-center justify-between gap-3 shadow-lg"
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <span className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#C82333] to-[#5A0E16] border-2 border-brass flex items-center justify-center text-xl shrink-0">
-                    🔒
-                  </span>
-                  <div className="flex flex-col text-left min-w-0">
-                    <span className="font-mono text-[10px] tracking-[0.16em] text-brass-light font-bold">
-                      CLASSIFIED • STEP 3
+                {/* Primary Result */}
+                <div className="px-4 py-3.5 border-b border-ink/12 flex items-center justify-between gap-3 bg-white/45">
+                  <div className="min-w-0 text-left">
+                    <span className="block font-heading text-[11px] text-ink-soft">
+                      {room.sealedVerdict.isTie
+                        ? "คะแนนโหวตสูงสุดเสมอกัน"
+                        : "ผู้ที่ถูกโหวตมากที่สุด"}
                     </span>
-                    <strong className="font-heading text-sm text-ivory truncate">
-                      ใครคือ INSIDER ตัวจริงที่ชนะรอบนี้?
+                    <strong className="font-heading text-xl sm:text-2xl font-bold text-ink block truncate">
+                      {room.sealedVerdict.isTie
+                        ? room.sealedVerdict.tiedNames.join(", ") || "—"
+                        : room.sealedVerdict.accusedName ?? "—"}
                     </strong>
                   </div>
+                  <span className="px-2.5 py-1 border-2 border-ink/75 text-ink font-mono text-xs font-bold shrink-0">
+                    {room.sealedVerdict.isTie
+                      ? `คนละ ${sealedMaxVotes} เสียง`
+                      : `${sealedMaxVotes} เสียง`}
+                  </span>
                 </div>
-                <span className="font-mono text-xs font-bold text-brass-light shrink-0">
-                  รอเฉลย
-                </span>
+
+                {/* Grouped Votes */}
+                <div className="px-4 py-3 text-left">
+                  <div className="font-mono text-[10px] tracking-[0.14em] text-ink-soft uppercase mb-1">
+                    ใครโหวตใครบ้าง
+                  </div>
+                  {renderGroupedVotes(groupedSealedVotes, {
+                    topName: room.sealedVerdict.accusedName,
+                    tiedNames: room.sealedVerdict.tiedNames,
+                    isTie: room.sealedVerdict.isTie,
+                    revealInsider: false,
+                  })}
+                </div>
               </div>
             </div>
           )}
 
-          {/* -------------------- VIEW 4: VERDICT STEP 3 / TIMEOUT -------------------- */}
+          {/* -------------------- VIEW 3B: VERDICT STEP 2 — STAMP + SEALED CARD -------------------- */}
+          {isVerdictChecked && room.sealedVerdict && (
+            <div className="my-auto w-full max-w-md mx-auto flex flex-col items-center gap-2.5">
+              {renderVerdictStepBar(2)}
+
+              <div className="w-full rounded-2xl bg-gradient-to-b from-[#FAF6EE] to-[#EDE4D3] text-ink border border-[#D8CCB6] border-b-4 border-b-[#B5A58B] shadow-[0_20px_44px_rgba(0,0,0,0.65)] overflow-hidden">
+                <div className="px-4 py-2.5 border-b border-ink/12 flex items-center justify-between text-[10.5px] font-mono text-ink-soft">
+                  <span className="tracking-[0.14em] uppercase">INSPECTION • CASE #{caseStr}</span>
+                  <span>ผลตรวจผู้ต้องสงสัย</span>
+                </div>
+
+                {/* Accused Miss / Tie Stamp */}
+                <div className="px-4 py-5 flex flex-col items-center text-center gap-2.5">
+                  <span className="font-heading text-xs text-ink-soft">
+                    {room.sealedVerdict.isTie
+                      ? `คะแนนเสมอกัน (${sealedMaxVotes} เสียง)`
+                      : `ผู้ถูกโหวตมากที่สุด (${sealedMaxVotes} เสียง)`}
+                  </span>
+
+                  <h2 className="font-heading text-2xl font-bold text-ink leading-tight">
+                    {room.sealedVerdict.isTie
+                      ? room.sealedVerdict.tiedNames.join(", ") || "—"
+                      : `${room.sealedVerdict.accusedName ?? "—"} ไม่ใช่ Insider!`}
+                  </h2>
+
+                  <div className="px-3.5 py-1 border-2 border-crimson text-crimson font-heading text-xs sm:text-sm font-bold tracking-wide -rotate-1 bg-crimson/[0.04]">
+                    {room.sealedVerdict.isTie
+                      ? "คะแนนเสมอกัน • ทายผิด!"
+                      : "ทายผิดตัว • ไม่ใช่ INSIDER"}
+                  </div>
+
+                  <p className="font-heading text-sm font-bold text-crimson mt-0.5">
+                    ฝ่าย INSIDER ชนะรอบนี้แล้ว!
+                  </p>
+                </div>
+
+                {/* Face-Down Sealed Insider Card */}
+                <div className="px-4 pb-4">
+                  <div
+                    aria-label="ชื่อ Insider ตัวจริงยังปิดอยู่ รอ Master กดเฉลย"
+                    className="w-full rounded-xl bg-gradient-to-br from-[#A61926] via-[#6D1018] to-[#26070B] border-2 border-brass/75 px-4 py-3.5 text-ivory flex items-center justify-between gap-3 shadow-inner"
+                  >
+                    <div className="flex flex-col text-left min-w-0">
+                      <span className="font-mono text-[9.5px] tracking-[0.2em] text-brass-light uppercase">
+                        CLASSIFIED • STEP 3
+                      </span>
+                      <strong className="font-heading text-sm text-ivory truncate">
+                        ใครคือ INSIDER ตัวจริง?
+                      </strong>
+                    </div>
+                    <span className="px-2 py-0.5 border border-ivory/60 font-mono text-[10px] tracking-[0.16em] text-ivory/90 -rotate-3 shrink-0">
+                      SEALED
+                    </span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* -------------------- VIEW 4: VERDICT STEP 3 / TIMEOUT — SINGLE TABLETOP CARD -------------------- */}
           {isVerdict && room.verdict && (
             <div
               data-coach-target="verdict-card"
-              className="my-auto w-full max-w-lg mx-auto flex flex-col items-center gap-2.5"
+              className="my-auto w-full max-w-md mx-auto flex flex-col items-center gap-2.5"
             >
               {room.status === "verdict" && renderVerdictStepBar(3)}
 
-              {/* Winner Banner + Secret Word */}
-              <div className="w-full flex flex-col items-center gap-1.5 text-center">
-                <div
-                  className={`px-4 py-1 rounded-xl border-[3px] border-double font-heading text-sm desk:text-base font-bold shadow-lg ${
-                    room.verdict.winners === "citizens"
-                      ? "text-emerald-200 border-emerald-400 bg-emerald-950/85"
-                      : room.verdict.winners === "insider"
-                      ? "text-red-200 border-red-400 bg-red-950/85"
-                      : "text-amber-200 border-brass bg-[#261A0C]/90"
-                  }`}
-                >
-                  {room.verdict.winners === "citizens"
-                    ? "🏆 ชาวบ้าน & Master ชนะ!"
-                    : room.verdict.winners === "insider"
-                    ? "👁️ INSIDER ชนะ!"
-                    : "⏳ หมดเวลา — แพ้ร่วมกันทั้งหมด!"}
-                </div>
-
-                <div className="flex flex-wrap items-center justify-center gap-1.5 text-xs">
-                  <span className="px-2.5 py-0.5 rounded-full bg-ivory text-ink font-heading font-bold border border-brass/60">
-                    คำลับ: <span className="text-crimson">{room.verdict.word}</span>
-                  </span>
-                  {room.status === "verdict" && guesser && (
-                    <span className="px-2.5 py-0.5 rounded-full bg-black/45 border border-emerald-400/45 text-emerald-200 font-heading font-semibold">
-                      ★ ทายถูกโดย: {guesser.name}
-                    </span>
-                  )}
-                  {room.status === "timeout" && masterPlayer && (
-                    <span className="px-2.5 py-0.5 rounded-full bg-black/45 border border-brass/45 text-brass-light font-heading font-semibold">
-                      👑 Master: {masterPlayer.name}
-                    </span>
-                  )}
-                </div>
-              </div>
-
-              {room.status === "timeout" ? (
-                /* Timeout Layout: Word + Who was the real Insider */
-                <div className="w-full rounded-2xl border-2 border-brass bg-gradient-to-br from-[#B81D2B] via-[#630D16] to-[#1D0B0F] px-4 py-5 text-center shadow-2xl flex flex-col items-center gap-2">
-                  <span className="font-mono text-[11px] font-bold tracking-[0.2em] text-brass-light">
-                    👁️ INSIDER ตัวจริงในรอบนี้คือ
-                  </span>
-                  <div className="px-5 py-2 rounded-xl bg-ivory text-ink font-heading text-2xl font-bold shadow">
-                    {insiderPlayerRevealed?.name ?? "—"}
-                  </div>
-                  <p className="text-xs text-ivory/80">
-                    ไม่มีใครทายคำลับทันเวลา จึงไม่มีการลงคะแนนโหวต
-                  </p>
-                </div>
-              ) : verdictTab === "summary" ? (
-                /* Verdict Page A: Clear Most-Voted Result + Real Insider Reveal */
-                <div className="w-full flex flex-col gap-2.5">
-                  {/* Step 1 Summary: Who got most votes & was it Insider */}
-                  <div
-                    className={`w-full rounded-2xl border-2 px-4 py-2.5 flex items-center justify-between gap-3 shadow-lg ${
+              <div className="w-full rounded-2xl bg-gradient-to-b from-[#FAF6EE] to-[#EDE4D3] text-ink border border-[#D8CCB6] border-b-4 border-b-[#B5A58B] shadow-[0_20px_44px_rgba(0,0,0,0.65)] overflow-hidden">
+                {/* Card Header: Outcome Stamp + Summary/Votes Tab */}
+                <div className="px-4 py-2.5 border-b border-ink/12 flex items-center justify-between gap-2 bg-white/40">
+                  <span
+                    className={`px-2.5 py-0.5 border-2 font-heading text-xs font-bold tracking-wide -rotate-1 ${
                       room.verdict.winners === "citizens"
-                        ? "bg-emerald-950/75 border-emerald-400/75"
-                        : "bg-black/50 border-brass/50"
+                        ? "border-emeraldInk text-emeraldInk bg-emeraldInk/[0.06]"
+                        : room.verdict.winners === "insider"
+                        ? "border-crimson text-crimson bg-crimson/[0.06]"
+                        : "border-[#8A641E] text-[#7A5311] bg-brass/10"
                     }`}
                   >
-                    <div className="flex flex-col text-left min-w-0">
-                      <span className="font-heading text-[11px] text-ivory/75">
-                        {room.verdict.isTie
-                          ? "⚖️ คะแนนโหวตสูงสุดเสมอกัน"
-                          : "🎯 ถูกโหวตมากที่สุด"}
+                    {room.verdict.winners === "citizens"
+                      ? "ชาวบ้าน & Master ชนะ!"
+                      : room.verdict.winners === "insider"
+                      ? "INSIDER ชนะ!"
+                      : "หมดเวลา — แพ้ร่วมกัน!"}
+                  </span>
+
+                  {room.status === "verdict" ? (
+                    <div className="flex items-center rounded-lg bg-ink/10 p-0.5 text-[11px] font-heading font-bold">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          playTactileSound("card", soundEnabled);
+                          setVerdictTab("summary");
+                        }}
+                        className={`px-2.5 py-1 rounded-md transition ${
+                          verdictTab === "summary"
+                            ? "bg-ivory text-ink shadow-sm"
+                            : "text-ink-soft hover:text-ink"
+                        }`}
+                      >
+                        ผลเฉลย
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          playTactileSound("card", soundEnabled);
+                          setVerdictTab("votes");
+                        }}
+                        className={`px-2.5 py-1 rounded-md transition ${
+                          verdictTab === "votes"
+                            ? "bg-ivory text-ink shadow-sm"
+                            : "text-ink-soft hover:text-ink"
+                        }`}
+                      >
+                        ใครโหวตใคร ({room.verdict.voteBreakdown?.length ?? 0})
+                      </button>
+                    </div>
+                  ) : (
+                    <span className="font-mono text-[10px] text-ink-soft tracking-[0.14em]">
+                      CASE #{caseStr}
+                    </span>
+                  )}
+                </div>
+
+                {room.status === "timeout" ? (
+                  /* Timeout Card Body */
+                  <div className="p-4 flex flex-col gap-3">
+                    <div className="rounded-xl bg-gradient-to-br from-[#A61926] via-[#6D1018] to-[#26070B] border-2 border-brass/80 px-4 py-5 text-center text-ivory shadow-inner">
+                      <span className="font-mono text-[10px] tracking-[0.22em] text-brass-light uppercase block">
+                        INSIDER ตัวจริงคือ
                       </span>
-                      <strong className="font-heading text-sm sm:text-base text-ivory truncate">
-                        {room.verdict.isTie
-                          ? `${verdictTiedNames.join(", ") || "—"} (คนละ ${verdictMaxVotes} เสียง)`
-                          : `${verdictAccusedName ?? "—"} (${verdictMaxVotes} เสียง)`}
-                      </strong>
+                      <div className="font-heading text-2xl sm:text-3xl font-bold text-ivory mt-1">
+                        {insiderPlayerRevealed?.name ?? "—"}
+                      </div>
                     </div>
-                    <span
-                      className={`px-2.5 py-1 rounded-lg font-heading text-xs font-bold shrink-0 ${
-                        room.verdict.winners === "citizens"
-                          ? "bg-emerald-500 text-[#07261B]"
-                          : "bg-crimson text-ivory"
-                      }`}
-                    >
-                      {room.verdict.winners === "citizens"
-                        ? "✅ ใช่ Insider!"
-                        : room.verdict.isTie
-                        ? "❌ ทายผิด"
-                        : "❌ ไม่ใช่ Insider"}
-                    </span>
-                  </div>
 
-                  {/* Step 2 Reveal: Who IS the real Insider */}
-                  <div className="w-full rounded-2xl border-2 border-brass bg-gradient-to-br from-[#B81D2B] via-[#630D16] to-[#1D0B0F] px-4 py-4 text-center shadow-2xl flex flex-col items-center gap-1.5">
-                    <span className="font-mono text-[11px] font-bold tracking-[0.18em] text-brass-light">
-                      👁️ INSIDER ตัวจริงคือ
-                    </span>
-                    <div className="px-5 py-1.5 rounded-xl bg-ivory text-ink font-heading text-xl sm:text-2xl font-bold shadow">
-                      {insiderPlayerRevealed?.name ?? "—"}
+                    <div className="border-t border-ink/12 pt-2.5 flex items-center justify-between gap-2 text-xs text-ink-soft">
+                      <span>
+                        คำลับ:{" "}
+                        <strong className="text-crimson font-heading text-sm">
+                          {room.verdict.word}
+                        </strong>
+                      </span>
+                      {masterPlayer && (
+                        <span>
+                          Master: <strong className="text-ink">{masterPlayer.name}</strong>
+                        </span>
+                      )}
                     </div>
                   </div>
+                ) : verdictTab === "summary" ? (
+                  /* Main Reveal Card Body */
+                  <div className="p-4 flex flex-col gap-3">
+                    {/* 1. Most Voted Result */}
+                    <div className="flex items-center justify-between gap-3 border-b border-ink/12 pb-3">
+                      <div className="min-w-0 text-left">
+                        <span className="block font-heading text-[11px] text-ink-soft">
+                          {room.verdict.isTie
+                            ? "คะแนนโหวตสูงสุดเสมอกัน"
+                            : "ถูกโหวตมากที่สุด"}
+                        </span>
+                        <strong className="font-heading text-base sm:text-lg text-ink block truncate">
+                          {room.verdict.isTie
+                            ? `${verdictTiedNames.join(", ") || "—"} (คนละ ${verdictMaxVotes} เสียง)`
+                            : `${verdictAccusedName ?? "—"} (${verdictMaxVotes} เสียง)`}
+                        </strong>
+                      </div>
+                      <span
+                        className={`px-2 py-0.5 border font-heading text-[11px] font-bold shrink-0 ${
+                          room.verdict.winners === "citizens"
+                            ? "border-emeraldInk text-emeraldInk bg-emeraldInk/[0.08]"
+                            : "border-crimson text-crimson bg-crimson/[0.08]"
+                        }`}
+                      >
+                        {room.verdict.winners === "citizens"
+                          ? "ใช่ Insider"
+                          : room.verdict.isTie
+                          ? "ทายผิด"
+                          : "ไม่ใช่ Insider"}
+                      </span>
+                    </div>
 
-                  {/* Switch to Detailed Votes Page */}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      playTactileSound("card", soundEnabled);
-                      setVerdictTab("votes");
-                    }}
-                    className="w-full min-h-[44px] rounded-xl bg-gradient-to-b from-[#F8F3EA] to-[#EAE1D1] text-ink border border-[#D5CAB6] border-b-[4px] border-b-[#B88324] px-4 py-2 flex items-center justify-center gap-2 font-heading text-xs sm:text-sm font-bold shadow active:translate-y-0.5"
-                  >
-                    <span>🗳️</span>
-                    <span>
-                      ดูรายละเอียดใครโหวตใคร (
-                      {room.verdict.voteBreakdown?.length ?? 0} เสียง) →
-                    </span>
-                  </button>
-                </div>
-              ) : (
-                /* Verdict Page B: Detailed Vote Breakdown */
-                <div className="w-full p-3 bg-gradient-to-b from-[#F8F3EA] to-[#EAE1D1] text-ink border border-[#D5CAB6] border-b-4 border-b-[#C5B9A3] rounded-2xl flex flex-col gap-2 shadow-xl">
-                  <div className="flex items-center justify-between gap-2 border-b border-ink/15 pb-1.5">
-                    <span className="font-heading text-xs sm:text-sm font-bold text-ink">
-                      🗳️ ใครโหวตใครบ้าง
-                    </span>
-                    <span className="font-heading text-[11px] font-bold text-crimson">
-                      👁️ Insider: {insiderPlayerRevealed?.name ?? "—"}
-                    </span>
+                    {/* 2. Iconic Physical Crimson Insider Card */}
+                    <div className="rounded-xl bg-gradient-to-br from-[#A61926] via-[#6D1018] to-[#26070B] border-2 border-brass/80 px-4 py-4 text-center text-ivory shadow-inner">
+                      <span className="font-mono text-[10px] tracking-[0.22em] text-brass-light uppercase block">
+                        INSIDER ตัวจริงคือ
+                      </span>
+                      <div className="font-heading text-2xl sm:text-3xl font-bold text-ivory mt-1">
+                        {insiderPlayerRevealed?.name ?? "—"}
+                      </div>
+                    </div>
+
+                    {/* 3. Subtle Word & Guesser Footer */}
+                    <div className="border-t border-ink/12 pt-2.5 flex items-center justify-between gap-2 text-xs text-ink-soft">
+                      <span>
+                        คำลับ:{" "}
+                        <strong className="text-crimson font-heading text-sm">
+                          {room.verdict.word}
+                        </strong>
+                      </span>
+                      {guesser && (
+                        <span>
+                          ผู้ทายถูก: <strong className="text-ink">{guesser.name}</strong>
+                        </span>
+                      )}
+                    </div>
                   </div>
-
-                  {renderGroupedVotes(groupedVerdictVotes, {
-                    topName: verdictAccusedName,
-                    tiedNames: verdictTiedNames,
-                    isTie: Boolean(room.verdict.isTie),
-                    revealInsider: true,
-                    insiderName: insiderPlayerRevealed?.name ?? null,
-                  })}
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      playTactileSound("card", soundEnabled);
-                      setVerdictTab("summary");
-                    }}
-                    className="w-full min-h-[40px] rounded-xl bg-ink text-ivory font-heading text-xs font-bold px-3 py-1.5 flex items-center justify-center gap-1.5"
-                  >
-                    ← กลับหน้าเฉลย Insider
-                  </button>
-                </div>
-              )}
+                ) : (
+                  /* Vote Breakdown Tab inside the same Card */
+                  <div className="p-4 text-left flex flex-col gap-2">
+                    <div className="flex items-center justify-between text-xs border-b border-ink/12 pb-1.5">
+                      <span className="font-heading font-bold text-ink">
+                        ใครโหวตใครบ้าง
+                      </span>
+                      <span className="font-heading font-bold text-crimson">
+                        Insider: {insiderPlayerRevealed?.name ?? "—"}
+                      </span>
+                    </div>
+                    {renderGroupedVotes(groupedVerdictVotes, {
+                      topName: verdictAccusedName,
+                      tiedNames: verdictTiedNames,
+                      isTie: Boolean(room.verdict.isTie),
+                      revealInsider: true,
+                      insiderName: insiderPlayerRevealed?.name ?? null,
+                    })}
+                  </div>
+                )}
+              </div>
             </div>
           )}
         </section>
@@ -3032,14 +3045,13 @@ export function GameplayTabletop({
                     vibrate([25, 40, 25], hapticsEnabled);
                     onAction("reveal_verdict");
                   }}
-                  className="w-full min-h-[54px] rounded-xl bg-gradient-to-b from-[#E63946] to-[#B81D2B] border-2 border-brass border-b-[5px] border-b-[#6E0E17] text-ivory px-5 py-2.5 flex items-center justify-center gap-2 font-heading text-base font-bold shadow-xl active:translate-y-0.5"
+                  className="w-full min-h-[52px] rounded-xl bg-gradient-to-b from-[#E63946] to-[#B81D2B] border-2 border-brass border-b-[5px] border-b-[#6E0E17] text-ivory px-5 py-2.5 flex items-center justify-center font-heading text-base font-bold shadow-xl active:translate-y-0.5"
                 >
-                  <span>🔍</span>
-                  <span>ตรวจผู้ถูกโหวต (ใช่ Insider ไหม?)</span>
+                  ตรวจผู้ถูกโหวต (ใช่ Insider ไหม?)
                 </button>
               ) : (
-                <div className="w-full rounded-xl bg-black/45 border border-brass/30 px-4 py-3 text-center font-heading text-sm text-brass-light">
-                  🔒 รอ Master กดตรวจผู้ถูกโหวต...
+                <div className="w-full py-2.5 text-center font-heading text-sm text-brass-light/85">
+                  รอ Master กดตรวจผู้ถูกโหวต...
                 </div>
               )}
             </div>
@@ -3058,14 +3070,13 @@ export function GameplayTabletop({
                     vibrate([25, 45, 25], hapticsEnabled);
                     onAction("reveal_insider");
                   }}
-                  className="w-full min-h-[54px] rounded-xl bg-gradient-to-b from-[#E63946] to-[#B81D2B] border-2 border-brass border-b-[5px] border-b-[#6E0E17] text-ivory px-5 py-2.5 flex items-center justify-center gap-2 font-heading text-base font-bold shadow-xl active:translate-y-0.5"
+                  className="w-full min-h-[52px] rounded-xl bg-gradient-to-b from-[#E63946] to-[#B81D2B] border-2 border-brass border-b-[5px] border-b-[#6E0E17] text-ivory px-5 py-2.5 flex items-center justify-center font-heading text-base font-bold shadow-xl active:translate-y-0.5"
                 >
-                  <span>👁️</span>
-                  <span>เฉลยชื่อ Insider ตัวจริง!</span>
+                  เฉลยชื่อ Insider ตัวจริง
                 </button>
               ) : (
-                <div className="w-full rounded-xl bg-black/45 border border-brass/30 px-4 py-3 text-center font-heading text-sm text-brass-light">
-                  🔒 ลุ้น! รอ Master กดเปิดชื่อ Insider ตัวจริง...
+                <div className="w-full py-2.5 text-center font-heading text-sm text-brass-light/85">
+                  รอ Master กดเปิดชื่อ Insider ตัวจริง...
                 </div>
               )}
             </div>
@@ -3074,18 +3085,16 @@ export function GameplayTabletop({
           {/* VERDICT / TIMEOUT TRAY (HOST CONTROLS NEXT ROUND) */}
           {isVerdict && (
             <div className="flex flex-col gap-2">
-              {/* Compact Session Scoreboard Strip */}
-              <div className="flex items-center justify-center gap-2 flex-wrap text-[11px] font-mono text-ivory/80">
-                <span className="px-2 py-0.5 rounded bg-emerald-950/70 border border-emerald-400/35 text-emerald-200">
-                  🏆 ชาวบ้านชนะ: {scoreboard.citizens}
-                </span>
-                <span className="px-2 py-0.5 rounded bg-red-950/70 border border-red-400/35 text-red-200">
-                  👁️ Insider ชนะ: {scoreboard.insider}
-                </span>
+              {/* Quiet Tabletop Tally Line */}
+              <div className="flex items-center justify-center gap-3 font-mono text-[11px] text-brass-light/80">
+                <span>ชาวบ้านชนะ: {scoreboard.citizens}</span>
+                <span aria-hidden="true">•</span>
+                <span>Insider ชนะ: {scoreboard.insider}</span>
                 {scoreboard.timeout > 0 && (
-                  <span className="px-2 py-0.5 rounded bg-black/50 border border-brass/35 text-amber-200">
-                    ⏳ หมดเวลา: {scoreboard.timeout}
-                  </span>
+                  <>
+                    <span aria-hidden="true">•</span>
+                    <span>หมดเวลา: {scoreboard.timeout}</span>
+                  </>
                 )}
               </div>
 
@@ -3100,10 +3109,9 @@ export function GameplayTabletop({
                         playTactileSound("flip", soundEnabled);
                         onAction("return_lobby");
                       }}
-                      className="w-full desk:flex-1 min-h-[50px] rounded-xl bg-gradient-to-b from-[#FAF6EE] to-[#EAE1D1] text-ink border border-ink/15 border-b-[5px] border-b-[#B88324] px-4 py-2.5 flex items-center justify-center gap-2 font-heading text-sm font-bold shadow-lg active:translate-y-0.5"
+                      className="w-full desk:flex-1 min-h-[50px] rounded-xl bg-gradient-to-b from-[#FAF6EE] to-[#EAE1D1] text-ink border border-ink/15 border-b-[5px] border-b-[#B88324] px-4 py-2.5 flex items-center justify-center font-heading text-sm font-bold shadow-lg active:translate-y-0.5"
                     >
-                      <span>🪑</span>
-                      <span>กลับโต๊ะ Lobby</span>
+                      กลับโต๊ะ Lobby
                     </button>
                     <button
                       type="button"
@@ -3113,12 +3121,9 @@ export function GameplayTabletop({
                         playTactileSound("shuffle", soundEnabled);
                         onAction("start_round");
                       }}
-                      className="w-full desk:flex-[1.4] min-h-[52px] rounded-xl bg-gradient-to-b from-[#E63946] to-[#B81D2B] border border-brass border-b-[5px] border-b-[#6E0E17] text-ivory px-5 py-2.5 flex items-center justify-center gap-2 font-heading text-sm font-bold shadow-xl active:translate-y-0.5 disabled:opacity-65"
+                      className="w-full desk:flex-[1.4] min-h-[52px] rounded-xl bg-gradient-to-b from-[#E63946] to-[#B81D2B] border border-brass border-b-[5px] border-b-[#6E0E17] text-ivory px-5 py-2.5 flex items-center justify-center font-heading text-sm font-bold shadow-xl active:translate-y-0.5 disabled:opacity-65"
                     >
-                      <span>🔄</span>
-                      <span>
-                        เล่นรอบถัดไป ({room.masterMode === "random" ? "สุ่ม Master" : "สลับ Master"})
-                      </span>
+                      เล่นรอบถัดไป ({room.masterMode === "random" ? "สุ่ม Master" : "สลับ Master"})
                     </button>
                   </>
                 ) : (
@@ -3134,13 +3139,12 @@ export function GameplayTabletop({
                           router.push("/");
                         }
                       }}
-                      className="w-full desk:flex-1 min-h-[50px] rounded-xl bg-gradient-to-b from-[#FAF6EE] to-[#EAE1D1] text-ink border border-ink/15 border-b-[5px] border-b-[#B88324] px-4 py-2.5 flex items-center justify-center gap-2 font-heading text-sm font-bold shadow-lg active:translate-y-0.5"
+                      className="w-full desk:flex-1 min-h-[50px] rounded-xl bg-gradient-to-b from-[#FAF6EE] to-[#EAE1D1] text-ink border border-ink/15 border-b-[5px] border-b-[#B88324] px-4 py-2.5 flex items-center justify-center font-heading text-sm font-bold shadow-lg active:translate-y-0.5"
                     >
-                      <span>🏠</span>
-                      <span>ออกจากห้องกลับหน้าหลัก</span>
+                      ออกจากห้องกลับหน้าหลัก
                     </button>
                     <div className="w-full desk:flex-[1.4] min-h-[50px] rounded-xl bg-black/45 border border-dashed border-brass/35 text-brass-light px-4 py-2.5 flex items-center justify-center font-heading text-sm font-semibold">
-                      ⏳ รอ Host กดเริ่มรอบถัดไปหรือกลับ Lobby...
+                      รอ Host กดเริ่มรอบถัดไปหรือกลับ Lobby...
                     </div>
                   </>
                 )}
@@ -3652,92 +3656,87 @@ export function GameplayTabletop({
           />
 
           <div
-            className={`relative w-full max-w-md rounded-3xl border-4 p-6 sm:p-8 text-center shadow-[0_24px_64px_rgba(0,0,0,0.8)] flex flex-col items-center gap-3 ${
+            className={`relative w-full max-w-sm rounded-2xl border-2 border-b-[6px] p-6 text-center shadow-[0_28px_64px_rgba(0,0,0,0.85)] flex flex-col items-center gap-3 ${
               celebrationSplash.kind === "verdict_missed" ||
               celebrationSplash.kind === "verdict_tie"
-                ? "animate-celebration-shake bg-gradient-to-b from-[#4B0E16] to-[#1A0609] border-crimson"
+                ? "animate-celebration-shake bg-gradient-to-b from-[#FAF6EE] to-[#EAE0CE] text-ink border-crimson border-b-[#7C141F]"
                 : celebrationSplash.kind === "insider_wins"
-                ? "animate-celebration-pop bg-gradient-to-b from-[#630D16] to-[#1D080B] border-brass"
-                : "animate-celebration-pop bg-gradient-to-b from-[#0E4A35] to-[#072318] border-brass"
+                ? "animate-celebration-pop bg-gradient-to-br from-[#A61926] via-[#6D1018] to-[#26070B] text-ivory border-brass border-b-[#8A641E]"
+                : "animate-celebration-pop bg-gradient-to-b from-[#FAF6EE] to-[#EAE0CE] text-ink border-brass border-b-[#8A641E]"
             }`}
           >
             {celebrationSplash.kind === "word_found" && (
               <>
-                <span className="text-5xl sm:text-6xl">🎉</span>
-                <span className="px-3 py-1 rounded-full bg-emerald-400 text-[#052317] font-heading text-xs sm:text-sm font-bold tracking-wide">
+                <span className="px-3 py-0.5 border-2 border-emeraldInk text-emeraldInk font-heading text-xs font-bold tracking-wide -rotate-1 bg-emeraldInk/[0.06]">
                   ทายคำลับถูกแล้ว!
                 </span>
-                <div className="px-5 py-2.5 rounded-2xl bg-ivory text-ink border-2 border-brass shadow-lg font-heading text-3xl sm:text-4xl font-bold">
+                <div className="font-heading text-3xl sm:text-4xl font-bold text-ink tracking-tight py-1">
                   {secret?.word ?? "กำลังเฉลยคำ..."}
                 </div>
-                <p className="font-heading text-sm sm:text-base text-emerald-100 font-semibold">
-                  ★ ผู้ทายถูก: {guesser?.name ?? "—"} • เริ่มจับเวลาเจรจา!
+                <p className="font-heading text-sm text-ink-soft font-semibold border-t border-ink/15 pt-2 w-full">
+                  ผู้ทายถูก: <strong className="text-ink">{guesser?.name ?? "—"}</strong> • เริ่มจับเวลาเจรจา
                 </p>
               </>
             )}
 
             {celebrationSplash.kind === "verdict_missed" && (
               <>
-                <span className="text-5xl sm:text-6xl">❌</span>
-                <span className="px-3 py-1 rounded-full bg-crimson text-ivory font-heading text-xs sm:text-sm font-bold">
+                <span className="px-3 py-0.5 border-2 border-crimson text-crimson font-heading text-xs font-bold tracking-wide -rotate-1 bg-crimson/[0.06]">
                   ทายผิดตัว!
                 </span>
-                <h2 className="font-heading text-2xl sm:text-3xl font-bold text-ivory leading-tight">
+                <h2 className="font-heading text-2xl sm:text-3xl font-bold text-ink leading-tight">
                   {room.sealedVerdict?.accusedName ?? "—"} ไม่ใช่ Insider!
                 </h2>
-                <p className="font-heading text-base sm:text-lg text-brass-light font-bold">
-                  👁️ ฝ่าย INSIDER ชนะรอบนี้แล้ว!
+                <p className="font-heading text-sm sm:text-base text-crimson font-bold border-t border-ink/15 pt-2 w-full">
+                  ฝ่าย INSIDER ชนะรอบนี้แล้ว!
                 </p>
               </>
             )}
 
             {celebrationSplash.kind === "verdict_tie" && (
               <>
-                <span className="text-5xl sm:text-6xl">⚖️</span>
-                <span className="px-3 py-1 rounded-full bg-crimson text-ivory font-heading text-xs sm:text-sm font-bold">
+                <span className="px-3 py-0.5 border-2 border-crimson text-crimson font-heading text-xs font-bold tracking-wide -rotate-1 bg-crimson/[0.06]">
                   คะแนนเสมอกัน • ทายผิด!
                 </span>
-                <h2 className="font-heading text-2xl sm:text-3xl font-bold text-ivory leading-tight">
+                <h2 className="font-heading text-2xl sm:text-3xl font-bold text-ink leading-tight">
                   จับตัวไม่เด็ดขาด!
                 </h2>
-                <p className="font-heading text-base sm:text-lg text-brass-light font-bold">
-                  👁️ ฝ่าย INSIDER ชนะรอบนี้แล้ว!
+                <p className="font-heading text-sm sm:text-base text-crimson font-bold border-t border-ink/15 pt-2 w-full">
+                  ฝ่าย INSIDER ชนะรอบนี้แล้ว!
                 </p>
               </>
             )}
 
             {celebrationSplash.kind === "citizens_win" && (
               <>
-                <span className="text-5xl sm:text-6xl">🏆</span>
-                <span className="px-3 py-1 rounded-full bg-emerald-400 text-[#052317] font-heading text-xs sm:text-sm font-bold">
+                <span className="px-3 py-0.5 border-2 border-emeraldInk text-emeraldInk font-heading text-xs font-bold tracking-wide -rotate-1 bg-emeraldInk/[0.06]">
                   จับตัว INSIDER สำเร็จ!
                 </span>
-                <div className="px-5 py-2 rounded-2xl bg-ivory text-ink border-2 border-brass shadow-lg font-heading text-3xl sm:text-4xl font-bold">
+                <div className="font-heading text-3xl sm:text-4xl font-bold text-ink tracking-tight py-1">
                   {insiderPlayerRevealed?.name ?? verdictAccusedName ?? "—"}
                 </div>
-                <p className="font-heading text-sm sm:text-base text-emerald-100 font-semibold">
-                  👁️ คือ INSIDER ตัวจริง — ชาวบ้าน & Master ชนะ!
+                <p className="font-heading text-sm text-emeraldInk font-bold border-t border-ink/15 pt-2 w-full">
+                  คือ INSIDER ตัวจริง — ชาวบ้าน & Master ชนะ!
                 </p>
               </>
             )}
 
             {celebrationSplash.kind === "insider_wins" && (
               <>
-                <span className="text-5xl sm:text-6xl">👁️</span>
-                <span className="px-3 py-1 rounded-full bg-brass text-[#1A1108] font-heading text-xs sm:text-sm font-bold">
+                <span className="font-mono text-[11px] tracking-[0.22em] text-brass-light uppercase">
                   INSIDER ตัวจริงคือ
                 </span>
-                <div className="px-5 py-2.5 rounded-2xl bg-ivory text-ink border-2 border-brass shadow-lg font-heading text-3xl sm:text-4xl font-bold">
+                <div className="font-heading text-3xl sm:text-4xl font-bold text-ivory tracking-tight py-1">
                   {insiderPlayerRevealed?.name ?? "—"}
                 </div>
-                <p className="font-heading text-sm sm:text-base text-red-100 font-semibold">
-                  เนียนจนเอาชนะทั้งโต๊ะสำเร็จ!
+                <p className="font-heading text-sm text-ivory/85 font-semibold border-t border-ivory/20 pt-2 w-full">
+                  ฝ่าย INSIDER ชนะรอบนี้!
                 </p>
               </>
             )}
 
-            <span className="mt-1 font-mono text-[11px] text-ivory/65">
-              แตะที่ใดก็ได้เพื่อปิดทันที
+            <span className="font-mono text-[10px] opacity-55">
+              แตะเพื่อปิด
             </span>
           </div>
         </div>
