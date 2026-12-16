@@ -125,6 +125,7 @@ export function GameplayTabletop({
   const [lockShaking, setLockShaking] = useState(false);
   const [roleCardShaking, setRoleCardShaking] = useState(false);
   const [verdictRevealed, setVerdictRevealed] = useState(false);
+  const [insiderSkipAlert, setInsiderSkipAlert] = useState(false);
 
   // Tabletop & Modals
   const [hourglassFlipped, setHourglassFlipped] = useState(true);
@@ -233,6 +234,11 @@ export function GameplayTabletop({
     menuOpen,
   ]);
 
+  // Reset Insider skip alert only when starting a fresh round
+  useEffect(() => {
+    setInsiderSkipAlert(false);
+  }, [room.caseNumber]);
+
   // Reset per-phase local states & handle Master-authorized verdict reveal
   useEffect(() => {
     setHoldingPeek(false);
@@ -274,7 +280,7 @@ export function GameplayTabletop({
     }
   }, [trainingEnabled]);
 
-  // Notify Insider when Master skips word
+  // Notify Insider clearly when Master skips/switches word (persists until Insider peeks the new word)
   useEffect(() => {
     const nextVer = room.wordVersion ?? 1;
     if (
@@ -283,9 +289,10 @@ export function GameplayTabletop({
       room.skipUsed &&
       secret?.role === "insider"
     ) {
-      playTactileSound("warning", soundEnabled);
-      vibrate([50, 40, 50], hapticsEnabled);
-      showToast("↻ Master เปลี่ยนคำลับใหม่แล้ว! กดแง้มดูคำใหม่ด้วย");
+      setInsiderSkipAlert(true);
+      playTactileSound("alarm", soundEnabled);
+      vibrate([100, 50, 100, 50, 140], hapticsEnabled);
+      showToast("🚨 Master สลับคำลับใหม่แล้ว! แง้มดูคำใหม่ด้วย");
     }
     prevWordVersionRef.current = nextVer;
   }, [room.wordVersion, room.skipUsed, secret?.role, soundEnabled, hapticsEnabled]);
@@ -492,6 +499,12 @@ export function GameplayTabletop({
     if (mode === "role" && !hasPeekedRole) {
       setHasPeekedRole(true);
     }
+    if (
+      insiderSkipAlert &&
+      (secret?.wordVersion ?? room.wordVersion ?? 1) >= (room.wordVersion ?? 1)
+    ) {
+      setInsiderSkipAlert(false);
+    }
     playTactileSound("flip", soundEnabled);
     vibrate(10, hapticsEnabled);
     tapPeekTimerRef.current = setTimeout(() => {
@@ -525,6 +538,12 @@ export function GameplayTabletop({
       }
     }
     setHoldingPeek(true);
+    if (
+      insiderSkipAlert &&
+      (secret?.wordVersion ?? room.wordVersion ?? 1) >= (room.wordVersion ?? 1)
+    ) {
+      setInsiderSkipAlert(false);
+    }
     if (mode === "role") {
       if (!hasPeekedRole) {
         setHasPeekedRole(true);
@@ -886,6 +905,13 @@ export function GameplayTabletop({
     ));
   }
 
+  const showInsiderSkipBanner = Boolean(
+    insiderSkipAlert && role === "insider" && (isRoleReveal || isPhase1)
+  );
+  const isWordSyncPending = Boolean(
+    secret && (secret.wordVersion ?? 1) < (room.wordVersion ?? 1)
+  );
+
   const revealMeta = !isSecretLoaded
     ? {
         en: "LOADING...",
@@ -915,7 +941,7 @@ export function GameplayTabletop({
           "bg-gradient-to-br from-[#B81D2B] via-[#630D16] to-[#1A080C] text-ivory border-brass",
         slipCls: "bg-black/45 border-brass/55 text-brass-light",
         wLbl: "คำลับที่คุณแอบรู้",
-        wVal: secret?.word ?? "...",
+        wVal: isWordSyncPending ? "⏳ กำลังอัปเดตคำใหม่..." : secret?.word ?? "...",
       }
     : {
         en: "COMMONER",
@@ -1080,6 +1106,24 @@ export function GameplayTabletop({
               className="px-3 py-1.5 rounded-lg bg-brass/15 border border-brass/55 text-amber-200 text-xs font-semibold"
             >
               📣 {room.systemNotice}
+            </div>
+          )}
+
+          {showInsiderSkipBanner && (
+            <div
+              role="alert"
+              className="px-3.5 py-2.5 rounded-xl bg-gradient-to-r from-red-950/95 via-[#4B1018] to-red-950/95 border-2 border-brass text-ivory text-xs sm:text-sm font-heading font-bold flex items-center justify-between gap-2 shadow-[0_0_20px_rgba(217,43,58,0.5)] animate-pulse"
+            >
+              <span>
+                🚨 แจ้งเตือน INSIDER: Master สลับคำลับใหม่แล้ว! แง้มดูไพ่เพื่อรับคำใหม่ก่อนเริ่มใบ้
+              </span>
+              <button
+                type="button"
+                onClick={() => setInsiderSkipAlert(false)}
+                className="px-2.5 py-1 rounded-lg bg-brass text-[#1A1108] font-heading text-[11px] font-bold shrink-0"
+              >
+                รับทราบ
+              </button>
             </div>
           )}
 
@@ -1398,6 +1442,11 @@ export function GameplayTabletop({
                 >
                   <div className="card-inner">
                     <div className="card-face rounded-2xl overflow-hidden shadow-2xl bg-gradient-to-br from-[#C82333] via-[#861420] to-[#4F0A12] border-[5px] border-ivory flex flex-col items-center justify-center p-3.5 text-center">
+                      {showInsiderSkipBanner && (
+                        <span className="mb-1.5 px-2 py-0.5 rounded-full bg-brass text-[#1A1108] font-heading text-[10px] font-bold animate-bounce">
+                          🆕 คำลับใหม่! แง้มดูด้วย
+                        </span>
+                      )}
                       <div className="px-2.5 py-1 border-2 border-ivory/90 rounded bg-[#74111B]/90 -rotate-3 mb-2 font-mono text-[11px] font-bold tracking-widest">
                         YOUR ROLE
                       </div>
@@ -1634,6 +1683,11 @@ export function GameplayTabletop({
                     >
                       <div className="card-inner">
                         <div className="card-face rounded-xl overflow-hidden shadow-2xl bg-gradient-to-br from-[#C82333] via-[#861420] to-[#4F0A12] border-[5px] border-ivory flex flex-col items-center justify-center p-3 text-center">
+                          {showInsiderSkipBanner && (
+                            <span className="mb-1.5 px-2 py-0.5 rounded-full bg-brass text-[#1A1108] font-heading text-[10px] font-bold animate-bounce">
+                              🆕 คำลับใหม่! แง้มดูด้วย
+                            </span>
+                          )}
                           <div className="px-2.5 py-1 border-2 border-ivory/90 rounded bg-[#74111B]/90 -rotate-3 mb-2 font-mono text-[11px] font-bold">
                             CLASSIFIED
                           </div>
@@ -1674,7 +1728,7 @@ export function GameplayTabletop({
                               {secret?.category ?? deckMeta.name}
                             </span>
                             <div className="font-heading text-xl font-bold leading-snug">
-                              {secret?.word ?? "???"}
+                              {isWordSyncPending ? "⏳ กำลังอัปเดต..." : secret?.word ?? "???"}
                             </div>
                           </div>
                           <div className="w-full pt-1.5 border-t border-ink/15">

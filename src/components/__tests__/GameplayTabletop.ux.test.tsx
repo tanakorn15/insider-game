@@ -227,9 +227,9 @@ describe("GameplayTabletop UX/UI — Real-Life Circle Flow Across All Phases", (
       expect(onAction).toHaveBeenCalledWith("word_found", { guesserId: "p2" });
     });
 
-    it("alerts Insider when Master skips word (wordVersion increments)", () => {
+    it("alerts Insider prominently with persistent banner & card badge when Master skips word until Insider re-peeks", () => {
       const room1 = makeRoom({
-        status: "phase1",
+        status: "roleReveal",
         masterId: "p1",
         wordVersion: 1,
         skipUsed: false,
@@ -252,6 +252,7 @@ describe("GameplayTabletop UX/UI — Real-Life Circle Flow Across All Phases", (
         />
       );
 
+      // Master skips word while in roleReveal
       rerender(
         <GameplayTabletop
           {...baseProps}
@@ -263,9 +264,35 @@ describe("GameplayTabletop UX/UI — Real-Life Circle Flow Across All Phases", (
         />
       );
 
-      expect(
-        screen.getByText(/Master เปลี่ยนคำลับใหม่แล้ว! กดแง้มดูคำใหม่ด้วย/i)
-      ).toBeInTheDocument();
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        /แจ้งเตือน INSIDER: Master สลับคำลับใหม่แล้ว/i
+      );
+      expect(screen.getByText(/🆕 คำลับใหม่! แง้มดูด้วย/i)).toBeInTheDocument();
+
+      // Alert persists even if round transitions to phase1 before Insider peeks
+      rerender(
+        <GameplayTabletop
+          {...baseProps}
+          room={{ ...room1, status: "phase1", wordVersion: 2, skipUsed: true }}
+          currentPlayerId="p4"
+          isMaster={false}
+          isHost={false}
+          secret={{ ...insiderSecret, word: "ชานมไข่มุก", wordVersion: 2 }}
+        />
+      );
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        /แจ้งเตือน INSIDER: Master สลับคำลับใหม่แล้ว/i
+      );
+
+      // Once Insider peeks the updated card, the alert clears
+      const secretCard = screen.getByRole("button", {
+        name: "การ์ดคำลับ กดค้างเพื่อแง้มดู",
+      });
+      fireEvent.pointerDown(secretCard, { pointerId: 1 });
+      fireEvent.pointerUp(secretCard, { pointerId: 1 });
+
+      expect(screen.queryByRole("alert")).toBeNull();
+      expect(screen.queryByText(/🆕 คำลับใหม่! แง้มดูด้วย/i)).toBeNull();
     });
 
     it("locks secret word card for Commoner with toast + shake, while allowing hand-raise & suspect memo pins", async () => {
