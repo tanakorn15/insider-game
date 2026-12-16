@@ -685,7 +685,7 @@ export function GameplayTabletop({
       if (coachStep === 0) {
         const desc =
           role === "master"
-            ? "กดค้างที่ไพ่เพื่อแง้มดูคำลับ (เปลี่ยนคำได้ 1 ครั้งก่อนเริ่มถาม)"
+            ? "กดค้างที่ไพ่เพื่อแง้มดูคำลับ (เมื่อเข้าช่วงที่ 1 แล้วจะไม่สามารถเปลี่ยนคำลับได้)"
             : role === "insider"
             ? "คุณแอบรู้คำลับแล้ว! กดค้างดูได้หากลืม และเนียนช่วยเพื่อนใบ้"
             : "คำลับถูกล็อกไว้สำหรับชาวบ้าน ช่วยกันถามคำถาม Master เพื่อทายให้ถูก";
@@ -1739,21 +1739,6 @@ export function GameplayTabletop({
                         </div>
                       </div>
                     </div>
-
-                    {isMaster && !room.skipUsed && room.signals.length === 0 && (
-                      <button
-                        type="button"
-                        disabled={busyAction}
-                        onClick={() => {
-                          playTactileSound("flip", soundEnabled);
-                          vibrate(15, hapticsEnabled);
-                          onAction("skip_word");
-                        }}
-                        className="mt-1 min-h-[36px] px-3 py-1 rounded-full bg-black/45 border border-brass/40 text-brass-light font-heading text-xs font-semibold hover:bg-brass/20 transition disabled:opacity-50"
-                      >
-                        ↻ เปลี่ยนคำลับ (Skip ได้ 1 ครั้ง)
-                      </button>
-                    )}
                   </div>
                 ) : (
                   <div className="flex flex-col items-center gap-1.5">

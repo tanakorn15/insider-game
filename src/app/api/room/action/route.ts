@@ -914,16 +914,21 @@ export async function POST(req: Request) {
         }
 
         case "skip_word": {
-          if (
-            (room.status !== "phase1" && room.status !== "roleReveal") ||
-            playerId !== secret.masterId
-          ) {
+          if (playerId !== secret.masterId) {
             return { status: 403, payload: { error: "เฉพาะ Master เท่านั้น" } };
           }
-          if (room.skipUsed || room.signals.length > 0) {
+          if (room.status !== "roleReveal") {
             return {
               status: 409,
-              payload: { error: "ข้ามคำได้ 1 ครั้งก่อนเริ่มตอบคำถามเท่านั้น" },
+              payload: {
+                error: "เปลี่ยนคำลับได้เฉพาะช่วงเปิดไพ่บทบาท (ก่อนเริ่มเล่น) เท่านั้น",
+              },
+            };
+          }
+          if (room.skipUsed) {
+            return {
+              status: 409,
+              payload: { error: "ใช้สิทธิ์เปลี่ยนคำลับ 1 ครั้งไปแล้ว" },
             };
           }
           const picked = pickRandomWord(room.deck, room.usedWords);
@@ -932,7 +937,6 @@ export async function POST(req: Request) {
           tx.update(roomRef, {
             skipUsed: true,
             wordVersion: (room.wordVersion ?? 1) + 1,
-            ...(room.status === "phase1" ? { phaseStartedAt: now } : {}),
             usedWords: nextUsed,
             systemNotice: "↻ Master เปลี่ยนคำลับใหม่แล้ว (Insider แง้มดูคำใหม่ด้วย!)",
             systemNoticeAt: now,

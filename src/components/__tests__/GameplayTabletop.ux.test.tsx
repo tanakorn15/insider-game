@@ -156,7 +156,7 @@ describe("GameplayTabletop UX/UI — Real-Life Circle Flow Across All Phases", (
   // PHASE 1: QUESTIONING
   // =========================================================================
   describe("Phase 1 — Questioning & Master Controls", () => {
-    it("gives Master stamp controls, undo last stamp, skip-word before first question, and guesser picker modal", async () => {
+    it("disables word skipping during Phase 1 and gives Master stamp controls, undo, and guesser picker modal", async () => {
       const user = userEvent.setup();
       const onAction = vi.fn();
       const onSetPickingGuesser = vi.fn();
@@ -176,8 +176,8 @@ describe("GameplayTabletop UX/UI — Real-Life Circle Flow Across All Phases", (
         />
       );
 
-      await user.click(screen.getByRole("button", { name: /เปลี่ยนคำลับ/i }));
-      expect(onAction).toHaveBeenCalledWith("skip_word");
+      // Even if skipUsed is false and signals is empty, Phase 1 must NOT show skip word button
+      expect(screen.queryByRole("button", { name: /เปลี่ยนคำลับ/i })).toBeNull();
 
       await user.click(screen.getByRole("button", { name: /ใช่ \(YES\)/i }));
       expect(onAction).toHaveBeenCalledWith("stamp", { answer: "yes" });
