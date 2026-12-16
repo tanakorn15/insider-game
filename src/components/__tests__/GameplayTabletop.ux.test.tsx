@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { GameplayTabletop } from "@/components/GameplayTabletop";
+import { playTactileSound, speakThaiAnnouncement, vibrate } from "@/lib/sound";
 import { makePlayers, makeRoom, makeSecret } from "@/test/fixtures";
 
 vi.mock("next/navigation", () => ({
@@ -18,6 +19,7 @@ vi.mock("qrcode", () => ({
 
 vi.mock("@/lib/sound", () => ({
   playTactileSound: vi.fn(),
+  speakThaiAnnouncement: vi.fn(),
   vibrate: vi.fn(),
 }));
 
@@ -36,6 +38,7 @@ describe("GameplayTabletop UX/UI — Real-Life Circle Flow Across All Phases", (
     isHost: true,
     busyAction: false,
     soundEnabled: true,
+    voiceEnabled: true,
     hapticsEnabled: true,
     tableAudioOnly: false,
     trainingEnabled: false,
@@ -475,7 +478,7 @@ describe("GameplayTabletop UX/UI — Real-Life Circle Flow Across All Phases", (
       expect(onAction).toHaveBeenCalledWith("cast_vote", { targetId: "p2" });
     });
 
-    it("keeps verdict card sealed until Master authorizes reveal_verdict", async () => {
+    it("Step 1 (verdictSealed): shows most-voted summary & grouped votes while waiting for Master reveal_verdict", async () => {
       const user = userEvent.setup();
       const onAction = vi.fn();
       const room = makeRoom({
@@ -489,10 +492,13 @@ describe("GameplayTabletop UX/UI — Real-Life Circle Flow Across All Phases", (
           accusedName: null,
           isTie: true,
           tiedNames: ["ก้อง", "แพรว"],
+          maxVotes: 2,
           voteCounts: { p2: 0, p3: 2, p4: 2 },
           voteBreakdown: [
             { voterName: "มายด์", targetName: "ก้อง" },
             { voterName: "ต้น", targetName: "แพรว" },
+            { voterName: "แพรว", targetName: "ก้อง" },
+            { voterName: "ก้อง", targetName: "แพรว" },
           ],
         },
         verdict: null,
@@ -509,11 +515,13 @@ describe("GameplayTabletop UX/UI — Real-Life Circle Flow Across All Phases", (
         />
       );
 
-      expect(screen.getByText(/คะแนนโหวตเสมอกัน!/i)).toBeInTheDocument();
-      expect(screen.getAllByText(/รอ Master กดอนุญาตเปิดการ์ดเฉลย/i).length).toBeGreaterThanOrEqual(1);
-      expect(screen.queryByRole("button", { name: /อนุญาตเปิดการ์ดเฉลย/i })).toBeNull();
+      expect(screen.getByText(/คะแนนโหวตสูงสุดเสมอกัน/i)).toBeInTheDocument();
+      expect(screen.getByText(/ก้อง, แพรว/i)).toBeInTheDocument();
+      expect(screen.getByText(/ใครโหวตใครบ้าง/i)).toBeInTheDocument();
+      expect(screen.getByText(/รอ Master กดตรวจผู้ถูกโหวต/i)).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /ตรวจผู้ถูกโหวต/i })).toBeNull();
 
-      // Master sees reveal authorization button
+      // Master sees Step 1 -> Step 2 action button
       rerender(
         <GameplayTabletop
           {...baseProps}
@@ -526,12 +534,94 @@ describe("GameplayTabletop UX/UI — Real-Life Circle Flow Across All Phases", (
       );
 
       await user.click(
-        screen.getByRole("button", { name: /อนุญาตเปิดการ์ดเฉลย/i })
+        screen.getByRole("button", { name: /ตรวจผู้ถูกโหวต/i })
       );
       expect(onAction).toHaveBeenCalledWith("reveal_verdict");
     });
 
-    it("shows Verdict card, scoreboard, all mobile role badges, and restricts Next Round to Host", async () => {
+    it("Step 2 (verdictChecked): announces miss or tie and Insider victory while keeping real Insider sealed until reveal_insider", async () => {
+      const user = userEvent.setup();
+      const onAction = vi.fn();
+
+      // Case A: Wrong person accused
+      const wrongAccusedRoom = makeRoom({
+        status: "verdictChecked",
+        masterId: "p1",
+        guesserId: "p2",
+        sealedVerdict: {
+          word: "หมูกระทะ",
+          category: "อาหารไทย",
+          accusedId: "p3",
+          accusedName: "ก้อง",
+          isTie: false,
+          tiedNames: [],
+          maxVotes: 3,
+          voteCounts: { p2: 1, p3: 3, p4: 0 },
+          voteBreakdown: [
+            { voterName: "มายด์", targetName: "ก้อง" },
+            { voterName: "ต้น", targetName: "ก้อง" },
+            { voterName: "แพรว", targetName: "ก้อง" },
+            { voterName: "ก้อง", targetName: "ต้น" },
+          ],
+        },
+        verdict: null,
+      });
+
+      const { rerender } = render(
+        <GameplayTabletop
+          {...baseProps}
+          room={wrongAccusedRoom}
+          currentPlayerId="p2"
+          isMaster={false}
+          isHost={false}
+          onAction={onAction}
+        />
+      );
+
+      expect(screen.getByText(/ก้อง ไม่ใช่ Insider!/i)).toBeInTheDocument();
+      expect(screen.getByText(/ฝ่าย INSIDER ชนะรอบนี้แล้ว!/i)).toBeInTheDocument();
+      expect(screen.getByText(/ใครคือ INSIDER ตัวจริงที่ชนะรอบนี้/i)).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: /เฉลยชื่อ Insider ตัวจริง/i })).toBeNull();
+
+      // Case B: Tie vote -> announces tie miss & Insider victory, Master reveals Insider
+      const tieRoom = makeRoom({
+        status: "verdictChecked",
+        masterId: "p1",
+        sealedVerdict: {
+          word: "หมูกระทะ",
+          category: "อาหารไทย",
+          accusedId: null,
+          accusedName: null,
+          isTie: true,
+          tiedNames: ["ก้อง", "แพรว"],
+          maxVotes: 2,
+          voteCounts: { p2: 0, p3: 2, p4: 2 },
+          voteBreakdown: [],
+        },
+        verdict: null,
+      });
+
+      rerender(
+        <GameplayTabletop
+          {...baseProps}
+          room={tieRoom}
+          currentPlayerId="p1"
+          isMaster={true}
+          isHost={true}
+          onAction={onAction}
+        />
+      );
+
+      expect(screen.getByText(/คะแนนเสมอกัน • ทายผิด!/i)).toBeInTheDocument();
+      expect(screen.getByText(/ฝ่าย INSIDER ชนะรอบนี้แล้ว!/i)).toBeInTheDocument();
+
+      await user.click(
+        screen.getByRole("button", { name: /เฉลยชื่อ Insider ตัวจริง/i })
+      );
+      expect(onAction).toHaveBeenCalledWith("reveal_insider");
+    });
+
+    it("Step 3 (verdict): clearly shows most-voted, real Insider, toggleable vote breakdown, scoreboard, and Host-only Next Round", async () => {
       const user = userEvent.setup();
       const onAction = vi.fn();
       const onLeaveGame = vi.fn();
@@ -540,14 +630,18 @@ describe("GameplayTabletop UX/UI — Real-Life Circle Flow Across All Phases", (
         hostId: "p1",
         masterId: "p1",
         guesserId: "p2",
-        scoreboard: { citizens: 2, insider: 1, timeout: 0 },
+        scoreboard: { citizens: 1, insider: 2, timeout: 0 },
         verdict: {
-          winners: "citizens",
-          title: "ปิดคดี! ชาวบ้าน & Master ชนะ",
-          detail: "ผลโหวตชี้ตัว แพรว (3 เสียง) ซึ่งเป็น Insider ตัวจริง!",
+          winners: "insider",
+          title: "ชี้ตัวผิดคน! INSIDER ชนะ",
+          detail: "ผลโหวตชี้ตัว ก้อง (3 เสียง) แต่ Insider ตัวจริงคือ แพรว!",
           word: "หมูกระทะ",
           category: "อาหารไทย",
-          accusedId: "p4",
+          accusedId: "p3",
+          accusedName: "ก้อง",
+          isTie: false,
+          tiedNames: [],
+          maxVotes: 3,
           rolesByPlayerId: {
             p1: "master",
             p2: "commoner",
@@ -555,8 +649,10 @@ describe("GameplayTabletop UX/UI — Real-Life Circle Flow Across All Phases", (
             p4: "insider",
           },
           voteBreakdown: [
-            { voterName: "มายด์", targetName: "แพรว", hit: true },
-            { voterName: "ต้น", targetName: "แพรว", hit: true },
+            { voterName: "มายด์", targetName: "ก้อง", hit: false },
+            { voterName: "ต้น", targetName: "ก้อง", hit: false },
+            { voterName: "แพรว", targetName: "ก้อง", hit: false },
+            { voterName: "ก้อง", targetName: "แพรว", hit: true },
           ],
         },
       });
@@ -571,10 +667,29 @@ describe("GameplayTabletop UX/UI — Real-Life Circle Flow Across All Phases", (
         />
       );
 
-      expect(screen.getByText(/CASE SOLVED/i)).toBeInTheDocument();
-      expect(screen.getByText(/ชาวบ้านชนะ: 2/i)).toBeInTheDocument();
-      expect(screen.getByText(/แพรว:/)).toBeInTheDocument();
+      expect(screen.getByText(/INSIDER ชนะ!/i)).toBeInTheDocument();
+      expect(screen.getByText(/ก้อง \(3 เสียง\)/i)).toBeInTheDocument();
+      expect(screen.getByText(/❌ ไม่ใช่ Insider/i)).toBeInTheDocument();
+      const insiderRevealLabel = screen.getByText(/INSIDER ตัวจริงคือ/i);
+      expect(insiderRevealLabel).toBeInTheDocument();
+      expect(
+        within(insiderRevealLabel.parentElement as HTMLElement).getByText("แพรว")
+      ).toBeInTheDocument();
       expect(screen.getByText("หมูกระทะ")).toBeInTheDocument();
+      expect(screen.getByText(/ชาวบ้านชนะ: 1/i)).toBeInTheDocument();
+
+      // Switch to detailed vote breakdown page & back
+      await user.click(
+        screen.getByRole("button", { name: /ดูรายละเอียดใครโหวตใคร/i })
+      );
+      expect(screen.getByText(/ใครโหวตใครบ้าง/i)).toBeInTheDocument();
+      expect(screen.getByText("3 เสียง")).toBeInTheDocument();
+      expect(screen.getByText("1 เสียง")).toBeInTheDocument();
+
+      await user.click(
+        screen.getByRole("button", { name: /กลับหน้าเฉลย Insider/i })
+      );
+      expect(screen.getByText(/INSIDER ตัวจริงคือ/i)).toBeInTheDocument();
 
       await user.click(screen.getByRole("button", { name: /เล่นรอบถัดไป/i }));
       expect(onAction).toHaveBeenCalledWith("start_round");
@@ -647,6 +762,164 @@ describe("GameplayTabletop UX/UI — Real-Life Circle Flow Across All Phases", (
       ).toBeInTheDocument();
       await user.click(screen.getByRole("button", { name: "ยืนยันออก" }));
       expect(onLeaveGame).toHaveBeenCalledTimes(1);
+    });
+
+    it("triggers full-screen celebration splash, fanfare, vibration, and Thai TTS when word is found and on verdict steps", async () => {
+      const user = userEvent.setup();
+      vi.clearAllMocks();
+
+      const phase1Room = makeRoom({
+        status: "phase1",
+        masterId: "p1",
+        players: makePlayers(4),
+      });
+
+      const { rerender } = render(
+        <GameplayTabletop
+          {...baseProps}
+          room={phase1Room}
+          currentPlayerId="p3"
+          isMaster={false}
+          isHost={false}
+          secret={makeSecret({
+            playerId: "p3",
+            role: "commoner",
+            word: null,
+            category: null,
+          })}
+        />
+      );
+
+      // 1. Word found: phase1 -> phase2 (Commoner receives secret word asynchronously)
+      rerender(
+        <GameplayTabletop
+          {...baseProps}
+          room={makeRoom({
+            status: "phase2",
+            masterId: "p1",
+            guesserId: "p2",
+            players: makePlayers(4),
+          })}
+          currentPlayerId="p3"
+          isMaster={false}
+          isHost={false}
+          secret={makeSecret({
+            playerId: "p3",
+            role: "commoner",
+            word: "หมูกระทะ",
+            category: "อาหารไทย",
+          })}
+        />
+      );
+
+      const splash = screen.getByTestId("celebration-splash");
+      expect(splash).toHaveTextContent(/ทายคำลับถูกแล้ว!/i);
+      expect(splash).toHaveTextContent(/หมูกระทะ/);
+      expect(playTactileSound).toHaveBeenCalledWith("fanfare", true);
+      expect(vibrate).toHaveBeenCalledWith([80, 50, 80, 50, 180], true);
+      expect(speakThaiAnnouncement).toHaveBeenCalledWith(
+        "ทายถูกแล้ว! คำลับคือ หมูกระทะ",
+        true
+      );
+
+      // Tap overlay dismisses immediately
+      await user.click(splash);
+      expect(screen.queryByTestId("celebration-splash")).toBeNull();
+
+      // 2. Verdict miss (verdictSealed -> verdictChecked)
+      rerender(
+        <GameplayTabletop
+          {...baseProps}
+          room={makeRoom({
+            status: "verdictSealed",
+            masterId: "p1",
+            players: makePlayers(4),
+            sealedVerdict: {
+              word: "หมูกระทะ",
+              category: "อาหารไทย",
+              accusedId: "p3",
+              accusedName: "ก้อง",
+              isTie: false,
+              tiedNames: [],
+              maxVotes: 3,
+              voteCounts: { p3: 3 },
+              voteBreakdown: [],
+            },
+          })}
+        />
+      );
+
+      rerender(
+        <GameplayTabletop
+          {...baseProps}
+          room={makeRoom({
+            status: "verdictChecked",
+            masterId: "p1",
+            players: makePlayers(4),
+            sealedVerdict: {
+              word: "หมูกระทะ",
+              category: "อาหารไทย",
+              accusedId: "p3",
+              accusedName: "ก้อง",
+              isTie: false,
+              tiedNames: [],
+              maxVotes: 3,
+              voteCounts: { p3: 3 },
+              voteBreakdown: [],
+            },
+          })}
+        />
+      );
+
+      expect(screen.getByTestId("celebration-splash")).toHaveTextContent(
+        /ก้อง ไม่ใช่ Insider!/i
+      );
+      expect(playTactileSound).toHaveBeenCalledWith("buzzer", true);
+      expect(speakThaiAnnouncement).toHaveBeenCalledWith(
+        "ก้อง ไม่ใช่ Insider! ฝ่าย Insider ชนะ!",
+        true
+      );
+
+      // 3. Real Insider reveal (verdictChecked -> verdict)
+      rerender(
+        <GameplayTabletop
+          {...baseProps}
+          room={makeRoom({
+            status: "verdict",
+            masterId: "p1",
+            players: makePlayers(4),
+            verdict: {
+              winners: "insider",
+              title: "ชี้ตัวผิดคน! INSIDER ชนะ",
+              detail: "",
+              word: "หมูกระทะ",
+              category: "อาหารไทย",
+              accusedId: "p3",
+              accusedName: "ก้อง",
+              isTie: false,
+              tiedNames: [],
+              maxVotes: 3,
+              rolesByPlayerId: {
+                p1: "master",
+                p2: "commoner",
+                p3: "commoner",
+                p4: "insider",
+              },
+              voteBreakdown: [],
+            },
+          })}
+        />
+      );
+
+      expect(screen.getByTestId("celebration-splash")).toHaveTextContent(
+        /INSIDER ตัวจริงคือ/i
+      );
+      expect(screen.getByTestId("celebration-splash")).toHaveTextContent("แพรว");
+      expect(playTactileSound).toHaveBeenCalledWith("dramatic", true);
+      expect(speakThaiAnnouncement).toHaveBeenCalledWith(
+        "Insider ตัวจริงคือ แพรว!",
+        true
+      );
     });
   });
 });

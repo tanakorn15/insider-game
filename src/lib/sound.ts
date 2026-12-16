@@ -7,6 +7,9 @@ export type SoundType =
   | "rustle"
   | "shuffle"
   | "chime"
+  | "fanfare"
+  | "buzzer"
+  | "dramatic"
   | "lock"
   | "scratch"
   | "pin"
@@ -111,6 +114,74 @@ export function playTactileSound(type: SoundType, enabled: boolean): void {
         g.connect(audioCtx!.destination);
         o.start(t);
         o.stop(t + 0.36);
+      });
+      return;
+    }
+
+    if (type === "fanfare") {
+      // Bright 4-note game-show fanfare for "Word Guessed!" / "Citizens Win!"
+      const notes = [
+        { freq: 523.25, delay: 0, dur: 0.16, gain: 0.14 },
+        { freq: 659.25, delay: 0.1, dur: 0.16, gain: 0.15 },
+        { freq: 783.99, delay: 0.2, dur: 0.18, gain: 0.16 },
+        { freq: 1046.5, delay: 0.32, dur: 0.65, gain: 0.18 },
+        { freq: 523.25, delay: 0.32, dur: 0.65, gain: 0.08 },
+      ];
+      notes.forEach(({ freq, delay, dur, gain: peak }) => {
+        const o = audioCtx!.createOscillator();
+        const g = audioCtx!.createGain();
+        const t = now + delay;
+        o.type = "triangle";
+        o.frequency.setValueAtTime(freq, t);
+        g.gain.setValueAtTime(peak, t);
+        g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+        o.connect(g);
+        g.connect(audioCtx!.destination);
+        o.start(t);
+        o.stop(t + dur + 0.02);
+      });
+      return;
+    }
+
+    if (type === "buzzer") {
+      // Clear 2-pulse low buzzer for wrong accusation / tie
+      [0, 0.22].forEach((delay) => {
+        const o = audioCtx!.createOscillator();
+        const g = audioCtx!.createGain();
+        const t = now + delay;
+        o.type = "sawtooth";
+        o.frequency.setValueAtTime(165, t);
+        o.frequency.linearRampToValueAtTime(112, t + 0.17);
+        g.gain.setValueAtTime(0.11, t);
+        g.gain.exponentialRampToValueAtTime(0.001, t + 0.18);
+        o.connect(g);
+        g.connect(audioCtx!.destination);
+        o.start(t);
+        o.stop(t + 0.19);
+      });
+      return;
+    }
+
+    if (type === "dramatic") {
+      // Dramatic chord drop when unveiling the hidden Insider
+      const hits = [
+        { freq: 196.0, delay: 0, dur: 0.28, gain: 0.13 },
+        { freq: 233.08, delay: 0.12, dur: 0.28, gain: 0.13 },
+        { freq: 293.66, delay: 0.24, dur: 0.65, gain: 0.16 },
+        { freq: 146.83, delay: 0.24, dur: 0.65, gain: 0.12 },
+      ];
+      hits.forEach(({ freq, delay, dur, gain: peak }) => {
+        const o = audioCtx!.createOscillator();
+        const g = audioCtx!.createGain();
+        const t = now + delay;
+        o.type = "triangle";
+        o.frequency.setValueAtTime(freq, t);
+        g.gain.setValueAtTime(peak, t);
+        g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+        o.connect(g);
+        g.connect(audioCtx!.destination);
+        o.start(t);
+        o.stop(t + dur + 0.02);
       });
       return;
     }
@@ -280,5 +351,31 @@ export function playTactileSound(type: SoundType, enabled: boolean): void {
     }
   } catch {
     // Ignore audio context errors when blocked
+  }
+}
+
+/**
+ * Speaks a short Thai announcement via Web Speech API (if supported & enabled).
+ * Safe no-op in SSR, headless browsers, or devices without speechSynthesis.
+ */
+export function speakThaiAnnouncement(text: string, enabled: boolean): void {
+  if (!enabled || typeof window === "undefined" || !text.trim()) return;
+  try {
+    const synth = window.speechSynthesis;
+    if (!synth || typeof SpeechSynthesisUtterance === "undefined") return;
+    synth.cancel();
+    const utter = new SpeechSynthesisUtterance(text);
+    utter.lang = "th-TH";
+    utter.rate = 1.05;
+    utter.pitch = 1.02;
+    utter.volume = 1;
+    const voices = synth.getVoices ? synth.getVoices() : [];
+    const thaiVoice = voices.find((v) =>
+      v.lang.toLowerCase().startsWith("th")
+    );
+    if (thaiVoice) utter.voice = thaiVoice;
+    synth.speak(utter);
+  } catch {
+    // Ignore browser speech synthesis errors
   }
 }

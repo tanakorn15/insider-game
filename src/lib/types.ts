@@ -13,6 +13,7 @@ export type GameStatus =
   | "phase2"
   | "vote"
   | "verdictSealed"
+  | "verdictChecked"
   | "verdict"
   | "timeout";
 
@@ -68,6 +69,7 @@ export interface SealedVerdictSummary {
   accusedName: string | null;
   isTie: boolean;
   tiedNames: string[];
+  maxVotes?: number;
   voteCounts: Record<string, number>;
   voteBreakdown: VerdictVoteEntry[];
 }
@@ -79,7 +81,11 @@ export interface VerdictData {
   word: string;
   category: string;
   accusedId: string | null;
+  accusedName?: string | null;
   isTie?: boolean;
+  tiedNames?: string[];
+  maxVotes?: number;
+  voteCounts?: Record<string, number>;
   rolesByPlayerId: Record<string, Role>;
   voteBreakdown?: VerdictVoteEntry[];
 }
@@ -89,7 +95,10 @@ export interface PendingVerdictSecret {
   title: string;
   detail: string;
   accusedId: string | null;
+  accusedName?: string | null;
   isTie: boolean;
+  tiedNames?: string[];
+  maxVotes?: number;
   rolesByPlayerId: Record<string, Role>;
   voteBreakdown: VerdictVoteEntry[];
 }

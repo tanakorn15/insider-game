@@ -1,4 +1,4 @@
-import type { PublicPlayer } from "@/lib/types";
+import type { PublicPlayer, VerdictVoteEntry } from "@/lib/types";
 
 export const KICK_VOTE_DURATION_MS = 30_000;
 export const MIN_ELIGIBLE_KICK_VOTERS_FOR_HUMAN = 2;
@@ -79,4 +79,46 @@ export function validateKickTarget(
     eligibleVoterIds,
     majorityNeeded,
   };
+}
+
+export interface GroupedVoteTarget {
+  targetName: string;
+  count: number;
+  voters: Array<{ voterName: string; hit?: boolean }>;
+  isAbstain: boolean;
+  hasHit: boolean;
+}
+
+/**
+ * Groups vote breakdown rows by target player, sorted highest vote count first
+ * (with abstentions placed last) for instant tabletop readability.
+ */
+export function groupVotesByTarget(
+  voteBreakdown: VerdictVoteEntry[] | undefined
+): GroupedVoteTarget[] {
+  if (!voteBreakdown || voteBreakdown.length === 0) return [];
+  const map = new Map<string, GroupedVoteTarget>();
+
+  for (const entry of voteBreakdown) {
+    const isAbstain = entry.targetName === "งดออกเสียง";
+    const existing = map.get(entry.targetName);
+    if (existing) {
+      existing.count += 1;
+      existing.voters.push({ voterName: entry.voterName, hit: entry.hit });
+      if (entry.hit) existing.hasHit = true;
+    } else {
+      map.set(entry.targetName, {
+        targetName: entry.targetName,
+        count: 1,
+        voters: [{ voterName: entry.voterName, hit: entry.hit }],
+        isAbstain,
+        hasHit: Boolean(entry.hit),
+      });
+    }
+  }
+
+  return Array.from(map.values()).sort((a, b) => {
+    if (a.isAbstain !== b.isAbstain) return a.isAbstain ? 1 : -1;
+    return b.count - a.count;
+  });
 }

@@ -25,11 +25,13 @@ interface LobbyTabletopProps {
   isHost: boolean;
   busyAction: boolean;
   soundEnabled: boolean;
+  voiceEnabled?: boolean;
   hapticsEnabled?: boolean;
   tableAudioOnly?: boolean;
   trainingEnabled: boolean;
   error: string | null;
   onToggleSound: () => void;
+  onToggleVoice?: () => void;
   onToggleHaptics?: () => void;
   onToggleTableAudio?: () => void;
   onToggleTraining: () => void;
@@ -87,11 +89,13 @@ export function LobbyTabletop({
   isHost,
   busyAction,
   soundEnabled,
+  voiceEnabled = true,
   hapticsEnabled = true,
   tableAudioOnly = false,
   trainingEnabled,
   error,
   onToggleSound,
+  onToggleVoice,
   onToggleHaptics,
   onToggleTableAudio,
   onToggleTraining,
@@ -1122,6 +1126,17 @@ export function LobbyTabletop({
               <span>เสียงเอฟเฟกต์</span>
               <span>{soundEnabled ? "🔊 ON" : "🔇 OFF"}</span>
             </button>
+
+            {onToggleVoice && (
+              <button
+                type="button"
+                onClick={onToggleVoice}
+                className="w-full min-h-[44px] px-4 rounded-xl bg-white border border-ink/15 font-heading text-sm font-bold flex items-center justify-between"
+              >
+                <span>เสียงพูดประกาศ (TTS)</span>
+                <span>{voiceEnabled ? "🗣️ ON" : "OFF"}</span>
+              </button>
+            )}
 
             {onToggleHaptics && (
               <button

@@ -46,6 +46,7 @@ export function TabletopArena({
   const isVoteOrVerdict =
     room.status === "vote" ||
     room.status === "verdictSealed" ||
+    room.status === "verdictChecked" ||
     room.status === "verdict" ||
     room.status === "timeout";
 

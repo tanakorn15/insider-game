@@ -35,6 +35,7 @@ export default function RoomPage() {
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [serverOffsetMs, setServerOffsetMs] = useState(0);
   const [soundEnabled, setSoundEnabled] = useState(true);
+  const [voiceEnabled, setVoiceEnabled] = useState(true);
   const [hapticsEnabled, setHapticsEnabled] = useState(true);
   const [tableAudioOnly, setTableAudioOnly] = useState(false);
   const [trainingEnabled, setTrainingEnabled] = useState(true);
@@ -86,6 +87,9 @@ export default function RoomPage() {
 
     const savedSound = localStorage.getItem("insider_sfx");
     if (savedSound === "off") setSoundEnabled(false);
+
+    const savedVoice = localStorage.getItem("insider_voice");
+    if (savedVoice === "off") setVoiceEnabled(false);
 
     const savedHaptics = localStorage.getItem("insider_haptics");
     if (savedHaptics === "off") setHapticsEnabled(false);
@@ -234,9 +238,6 @@ export default function RoomPage() {
     }
     prevSigCountRef.current = room.signals.length;
 
-    if (prevStatusRef.current === "phase1" && room.status === "phase2") {
-      playTactileSound("flip", effectiveTableSound);
-    }
     if (
       prevStatusRef.current !== room.status &&
       (room.status === "roleReveal" || room.status === "phase1")
@@ -773,6 +774,7 @@ export default function RoomPage() {
         isHost={isHost}
         busyAction={busyAction}
         soundEnabled={soundEnabled}
+        voiceEnabled={voiceEnabled}
         hapticsEnabled={hapticsEnabled}
         tableAudioOnly={tableAudioOnly}
         trainingEnabled={trainingEnabled}
@@ -781,6 +783,13 @@ export default function RoomPage() {
           setSoundEnabled((prev) => {
             const next = !prev;
             localStorage.setItem("insider_sfx", next ? "on" : "off");
+            return next;
+          });
+        }}
+        onToggleVoice={() => {
+          setVoiceEnabled((prev) => {
+            const next = !prev;
+            localStorage.setItem("insider_voice", next ? "on" : "off");
             return next;
           });
         }}
@@ -824,6 +833,7 @@ export default function RoomPage() {
       isHost={isHost}
       busyAction={busyAction}
       soundEnabled={soundEnabled}
+      voiceEnabled={voiceEnabled}
       hapticsEnabled={hapticsEnabled}
       tableAudioOnly={tableAudioOnly}
       trainingEnabled={trainingEnabled}
@@ -836,6 +846,13 @@ export default function RoomPage() {
         setSoundEnabled((prev) => {
           const next = !prev;
           localStorage.setItem("insider_sfx", next ? "on" : "off");
+          return next;
+        });
+      }}
+      onToggleVoice={() => {
+        setVoiceEnabled((prev) => {
+          const next = !prev;
+          localStorage.setItem("insider_voice", next ? "on" : "off");
           return next;
         });
       }}

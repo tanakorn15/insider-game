@@ -61,7 +61,7 @@ describe("Overlays & RoomPage UX/UI", () => {
     rerender(<RulesModal open={true} onClose={onClose} />);
     const dialog = screen.getByRole("dialog", { name: "กติกาเกม INSIDER" });
     expect(dialog).toHaveTextContent(/ฝ่าย Insider ชนะทันที/i);
-    expect(dialog).toHaveTextContent(/Master จะกดอนุญาตเปิดเฉลย/i);
+    expect(dialog).toHaveTextContent(/Master กดตรวจผู้ถูกโหวต/i);
 
     await user.click(screen.getByRole("button", { name: "ปิดกติกา" }));
     expect(onClose).toHaveBeenCalledTimes(1);

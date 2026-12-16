@@ -211,6 +211,7 @@ describe("LobbyTabletop UX/UI — Circle Gathering, QR Share & Host Controls", (
   it("toggles sound, haptics, table audio mode, and training settings from the lobby menu", async () => {
     const user = userEvent.setup();
     const onToggleSound = vi.fn();
+    const onToggleVoice = vi.fn();
     const onToggleHaptics = vi.fn();
     const onToggleTableAudio = vi.fn();
     const onToggleTraining = vi.fn();
@@ -221,6 +222,7 @@ describe("LobbyTabletop UX/UI — Circle Gathering, QR Share & Host Controls", (
         {...baseProps}
         room={room}
         onToggleSound={onToggleSound}
+        onToggleVoice={onToggleVoice}
         onToggleHaptics={onToggleHaptics}
         onToggleTableAudio={onToggleTableAudio}
         onToggleTraining={onToggleTraining}
@@ -230,6 +232,9 @@ describe("LobbyTabletop UX/UI — Circle Gathering, QR Share & Host Controls", (
     await user.click(screen.getByRole("button", { name: "ตั้งค่าและเมนู" }));
     await user.click(screen.getByRole("button", { name: /เสียงเอฟเฟกต์/i }));
     expect(onToggleSound).toHaveBeenCalledTimes(1);
+
+    await user.click(screen.getByRole("button", { name: /เสียงพูดประกาศ/i }));
+    expect(onToggleVoice).toHaveBeenCalledTimes(1);
 
     await user.click(screen.getByRole("button", { name: /สั่นเตือนเวลา/i }));
     expect(onToggleHaptics).toHaveBeenCalledTimes(1);

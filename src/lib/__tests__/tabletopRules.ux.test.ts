@@ -11,6 +11,7 @@ import {
 import {
   getEligibleKickVoterIds,
   getKickMajorityCount,
+  groupVotesByTarget,
   validateKickTarget,
 } from "@/lib/roomRules";
 import { makePlayers, makeRoom } from "@/test/fixtures";
@@ -131,5 +132,28 @@ describe("Tabletop Rules & Engine UX Invariants", () => {
       insider: 1,
       timeout: 0,
     });
+  });
+
+  it("groups vote breakdown by target sorted highest votes first with abstentions last and preserves maxVotes in materializeVerdict", () => {
+    const players = makePlayers(4);
+    const room = makeRoom({ players, masterId: "p1", guesserId: "p2" });
+    const res = resolveSingleVoteToSealed(
+      room,
+      makeSecretState({ insiderId: "p4" }),
+      { p1: "p3", p2: "p3", p3: "p4" }
+    );
+    expect(res.sealedVerdict.maxVotes).toBe(2);
+    expect(res.sealedVerdict.accusedName).toBe("ก้อง");
+
+    const grouped = groupVotesByTarget(res.sealedVerdict.voteBreakdown);
+    expect(grouped.map((g) => [g.targetName, g.count, g.isAbstain])).toEqual([
+      ["ก้อง", 2, false],
+      ["แพรว", 1, false],
+      ["งดออกเสียง", 1, true],
+    ]);
+
+    const verdict = materializeVerdict(res.sealedVerdict, res.pendingVerdict);
+    expect(verdict.accusedName).toBe("ก้อง");
+    expect(verdict.maxVotes).toBe(2);
   });
 });

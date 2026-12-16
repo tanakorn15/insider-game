@@ -315,7 +315,8 @@ function removePlayersAndReconcile(
     room.status === "phase1" ||
     room.status === "phase2" ||
     room.status === "vote" ||
-    room.status === "verdictSealed";
+    room.status === "verdictSealed" ||
+    room.status === "verdictChecked";
 
   if (remainingHumans.length === 0 || (isActiveMatch && remainingPlayers.length < 4)) {
     const resetNotice =
@@ -1368,19 +1369,67 @@ export async function POST(req: Request) {
         }
 
         case "reveal_verdict": {
-          if (room.status === "verdict") {
+          if (room.status === "verdictChecked" || room.status === "verdict") {
             return { status: 200, payload: { ok: true } };
           }
           if (room.status !== "verdictSealed") {
             return {
               status: 409,
-              payload: { error: "ยังไม่ถึงขั้นตอนเปิดการ์ดเฉลย" },
+              payload: { error: "ยังไม่ถึงขั้นตอนตรวจผู้ถูกโหวต" },
             };
           }
           if (playerId !== secret.masterId) {
             return {
               status: 403,
-              payload: { error: "เฉพาะ Master เท่านั้นที่อนุญาตเปิดการ์ดเฉลยได้" },
+              payload: { error: "เฉพาะ Master เท่านั้นที่อนุญาตเปิดเฉลยได้" },
+            };
+          }
+          if (!room.sealedVerdict || !secret.pendingVerdict) {
+            return { status: 500, payload: { error: "ไม่พบข้อมูลผลตัดสิน" } };
+          }
+
+          // Smart branching:
+          // - If citizens caught the Insider -> reveal final verdict directly
+          // - If wrong guess OR tie -> pause at "verdictChecked" (missed/Insider won) keeping Insider identity sealed
+          if (secret.pendingVerdict.winners === "citizens") {
+            const verdict = materializeVerdict(
+              room.sealedVerdict,
+              secret.pendingVerdict
+            );
+            tx.update(roomRef, {
+              status: "verdict",
+              verdict,
+              scoreboard: incrementScoreboard(room.scoreboard, verdict.winners),
+              ...expiredKickClear,
+              updatedAt: now,
+            });
+            tx.update(secretRef, {
+              pendingVerdict: null,
+            });
+          } else {
+            tx.update(roomRef, {
+              status: "verdictChecked",
+              ...expiredKickClear,
+              updatedAt: now,
+            });
+          }
+          return { status: 200, payload: { ok: true } };
+        }
+
+        case "reveal_insider": {
+          if (room.status === "verdict") {
+            return { status: 200, payload: { ok: true } };
+          }
+          if (room.status !== "verdictChecked") {
+            return {
+              status: 409,
+              payload: { error: "ยังไม่ถึงขั้นตอนเฉลย Insider ตัวจริง" },
+            };
+          }
+          if (playerId !== secret.masterId) {
+            return {
+              status: 403,
+              payload: { error: "เฉพาะ Master เท่านั้นที่อนุญาตเปิดเฉลยได้" },
             };
           }
           if (!room.sealedVerdict || !secret.pendingVerdict) {

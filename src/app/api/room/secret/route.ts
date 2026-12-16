@@ -50,6 +50,7 @@ export async function POST(req: Request) {
       room.status === "phase2" ||
       room.status === "vote" ||
       room.status === "verdictSealed" ||
+      room.status === "verdictChecked" ||
       room.status === "verdict" ||
       room.status === "timeout";
     const canSeeWord = role === "master" || role === "insider" || isPostGuessPhase;
