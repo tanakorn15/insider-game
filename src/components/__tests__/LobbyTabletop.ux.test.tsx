@@ -65,12 +65,13 @@ describe("LobbyTabletop UX/UI — Circle Gathering, QR Share & Host Controls", (
     );
     await act(async () => {});
 
-    expect(screen.getByText(/Master คนแรก: มายด์/i)).toBeInTheDocument();
-    const hostStartBtns = screen.getAllByRole("button", {
+    expect(screen.getByText(/Master คนแรก:/i)).toBeInTheDocument();
+    expect(screen.getAllByText("มายด์").length).toBeGreaterThanOrEqual(1);
+    const hostStartBtn = screen.getByRole("button", {
       name: /แจกไพ่บทบาท & เริ่มเกม/i,
     });
-    expect(hostStartBtns[0]).toBeEnabled();
-    hostStartBtns[0].click();
+    expect(hostStartBtn).toBeEnabled();
+    hostStartBtn.click();
     expect(onAction).toHaveBeenCalledWith("start_round");
 
     rerender(
@@ -82,10 +83,10 @@ describe("LobbyTabletop UX/UI — Circle Gathering, QR Share & Host Controls", (
         onAction={onAction}
       />
     );
-    const guestBtns = screen.getAllByRole("button", {
+    const guestBtn = screen.getByRole("button", {
       name: /รอ Host กดแจกไพ่บทบาท/i,
     });
-    guestBtns.forEach((btn) => expect(btn).toBeDisabled());
+    expect(guestBtn).toBeDisabled();
   });
 
   it("opens QR share modal, copies invite URL, and closes on Escape key", async () => {
@@ -128,12 +129,12 @@ describe("LobbyTabletop UX/UI — Circle Gathering, QR Share & Host Controls", (
     const room = makeRoom({ players: makePlayers(4, true) });
 
     render(<LobbyTabletop {...baseProps} room={room} onAction={onAction} />);
-    await act(async () => {});
+    await user.click(screen.getByRole("button", { name: "ตั้งค่าและเมนู" }));
 
     await user.click(screen.getByRole("button", { name: "+ เพิ่มบอท" }));
     expect(onAction).toHaveBeenCalledWith("add_bot");
 
-    await user.click(screen.getByRole("button", { name: "✕ ลบ" }));
+    await user.click(screen.getByRole("button", { name: "ลบ" }));
     expect(onAction).toHaveBeenCalledWith("remove_bot", { targetId: "bot_4" });
 
     await user.click(screen.getByRole("button", { name: "เลื่อนที่นั่ง ต้น ขึ้น" }));
@@ -159,6 +160,7 @@ describe("LobbyTabletop UX/UI — Circle Gathering, QR Share & Host Controls", (
   });
 
   it("locks deck and settings controls for non-Host players", async () => {
+    const user = userEvent.setup();
     const room = makeRoom({ players: makePlayers(4) });
     render(
       <LobbyTabletop
@@ -168,13 +170,11 @@ describe("LobbyTabletop UX/UI — Circle Gathering, QR Share & Host Controls", (
         isHost={false}
       />
     );
-    await act(async () => {});
+    await user.click(screen.getByRole("button", { name: "ตั้งค่าและเมนู" }));
 
     expect(screen.getByText("HOST เป็นผู้เลือก")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /แฟ้มดำ/i })).toBeDisabled();
-    screen.getAllByRole("button", { name: "03:00" }).forEach((btn) => {
-      expect(btn).toBeDisabled();
-    });
+    expect(screen.getByRole("button", { name: "03:00" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "45s" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "สุ่มจากคนในโต๊ะ" })).toBeDisabled();
   });

@@ -1,5 +1,5 @@
-/* ==========================================================================
-   INSIDER — DIGITAL TABLETOP BRIEFING (Template: Oink Velvet & Ivory)
+﻿/* ==========================================================================
+   INSIDER â€” DIGITAL TABLETOP BRIEFING (Template: Oink Velvet & Ivory)
    ========================================================================== */
 
 .landing-root {
@@ -156,7 +156,7 @@
 .hero-crest-card {
   position: relative;
   border-radius: 14px;
-  border: 1px solid rgba(217, 164, 65, 0.24);
+  border: 1px solid rgba(227, 27, 45, 0.24);
   background: radial-gradient(ellipse at 50% 42%, rgba(72, 26, 36, 0.45) 0%, rgba(16, 5, 8, 0.62) 100%);
   padding: 8px 10px 10px;
   overflow: hidden;
@@ -168,7 +168,7 @@
   justify-content: space-between;
   font-size: 10px;
   letter-spacing: 0.18em;
-  color: rgba(217, 164, 65, 0.8);
+  color: rgba(227, 27, 45, 0.8);
   text-transform: uppercase;
   margin-bottom: 2px;
 }
@@ -183,7 +183,7 @@
   width: 6px;
   height: 6px;
   border-radius: 9999px;
-  background-color: #D9A441;
+  background-color: #E31B2D;
   display: inline-block;
 }
 
@@ -283,7 +283,7 @@
 }
 
 .hero-title-slash {
-  color: rgba(217, 164, 65, 0.8);
+  color: rgba(227, 27, 45, 0.8);
   font-size: 16px;
 }
 
@@ -303,7 +303,7 @@
   margin-top: 8px;
   border-radius: 8px;
   background: rgba(22, 7, 11, 0.92);
-  border: 1px solid rgba(217, 164, 65, 0.3);
+  border: 1px solid rgba(227, 27, 45, 0.3);
   padding: 6px 10px;
   display: flex;
   align-items: center;
@@ -320,7 +320,7 @@
   text-transform: uppercase;
 }
 .role-caption-badge.is-master {
-  background: #D9A441;
+  background: #E31B2D;
   color: #1A1108;
 }
 .role-caption-badge.is-insider {
@@ -377,7 +377,7 @@
   right: 16px;
   width: 20px;
   height: 36px;
-  color: #D9A441;
+  color: #E31B2D;
   filter: drop-shadow(0 3px 4px rgba(0, 0, 0, 0.35));
 }
 
@@ -422,7 +422,7 @@
   color: #F4EFE6;
   padding: 2px 8px;
   border-radius: 9999px;
-  border: 1px solid rgba(217, 164, 65, 0.4);
+  border: 1px solid rgba(227, 27, 45, 0.4);
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
 }
 
@@ -430,7 +430,7 @@
   width: 16px;
   height: 16px;
   border-radius: 9999px;
-  background: #D9A441;
+  background: #E31B2D;
   color: #1A1108;
   font-size: 10px;
   font-weight: 700;
@@ -460,7 +460,7 @@
   background: linear-gradient(145deg, #B51F2C 0%, #6D1018 100%);
   border: 1.5px solid #F4EFE6;
   box-shadow: 0 3px 8px rgba(0, 0, 0, 0.45);
-  color: #D9A441;
+  color: #E31B2D;
   font-size: 7px;
 }
 
@@ -527,7 +527,7 @@
   padding: 4px;
   border-radius: 12px;
   background: rgba(13, 4, 7, 0.72);
-  border: 1px solid rgba(217, 164, 65, 0.26);
+  border: 1px solid rgba(227, 27, 45, 0.26);
   box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.5);
 }
 
@@ -598,7 +598,7 @@
 
 .decks-heading-code {
   font-size: 11px;
-  color: rgba(217, 164, 65, 0.85);
+  color: rgba(227, 27, 45, 0.85);
   font-weight: 400;
   margin-left: 4px;
 }
@@ -610,14 +610,14 @@
   gap: 4px;
   padding: 4px 8px;
   border-radius: 6px;
-  border: 1px solid rgba(217, 164, 65, 0.3);
+  border: 1px solid rgba(227, 27, 45, 0.3);
   background: rgba(0, 0, 0, 0.3);
   font-size: 10px;
-  color: rgba(217, 164, 65, 0.9);
+  color: rgba(227, 27, 45, 0.9);
   cursor: pointer;
 }
 .deck-layout-toggle:hover {
-  border-color: rgba(217, 164, 65, 0.6);
+  border-color: rgba(227, 27, 45, 0.6);
 }
 
 /* Portrait Horizontal Scroll-Snap Deck Carousel */
@@ -728,7 +728,7 @@
   transform: translateY(-2px);
   box-shadow:
     0 0 0 2px #D92B3A,
-    0 0 0 4px rgba(217, 164, 65, 0.46),
+    0 0 0 4px rgba(227, 27, 45, 0.46),
     0 3px 0 #DCD2C1,
     0 6px 0 #C9BEA9,
     0 8px 0 #B5A891,
@@ -738,14 +738,14 @@
 .deck-card-obsidian {
   background: linear-gradient(160deg, #241E20 0%, #181315 65%, #110D0E 100%);
   color: #F4EFE6;
-  border: 1px solid rgba(217, 164, 65, 0.38);
+  border: 1px solid rgba(227, 27, 45, 0.38);
   overflow: hidden;
   box-shadow:
     0 2px 0 #151012,
     0 4px 0 #0F0B0C,
     0 6px 0 #080607,
     0 12px 24px rgba(0, 0, 0, 0.6),
-    inset 0 1px 0 rgba(217, 164, 65, 0.18);
+    inset 0 1px 0 rgba(227, 27, 45, 0.18);
   transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1),
               box-shadow 200ms cubic-bezier(0.22, 1, 0.36, 1),
               border-color 180ms ease;
@@ -754,15 +754,15 @@
   transform: translateY(-3px);
 }
 .deck-card-obsidian.is-selected {
-  border-color: #D9A441;
+  border-color: #E31B2D;
   transform: translateY(-2px);
   box-shadow:
-    0 0 0 2px #D9A441,
+    0 0 0 2px #E31B2D,
     0 0 0 4px rgba(217, 43, 58, 0.55),
     0 3px 0 #151012,
     0 6px 0 #0F0B0C,
     0 8px 0 #080607,
-    0 14px 28px rgba(217, 164, 65, 0.25);
+    0 14px 28px rgba(227, 27, 45, 0.25);
 }
 
 .deck-card-top {
@@ -791,14 +791,14 @@
   width: 48px;
   height: 48px;
   border-radius: 12px;
-  background: #2A1116;
-  color: #D9A441;
+  background: #0A0A0C;
+  color: #E31B2D;
   display: flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
   box-shadow: 0 4px 10px rgba(0, 0, 0, 0.35);
-  border: 1px solid rgba(217, 164, 65, 0.45);
+  border: 1px solid rgba(227, 27, 45, 0.45);
   padding: 4px;
 }
 
@@ -820,7 +820,7 @@
   height: 44px;
   border-radius: 8px;
   background: rgba(217, 43, 58, 0.15);
-  border: 1px solid rgba(217, 164, 65, 0.4);
+  border: 1px solid rgba(227, 27, 45, 0.4);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -857,9 +857,9 @@
   border-radius: 9999px;
   font-size: 10px;
   font-weight: 700;
-  background: rgba(217, 164, 65, 0.25);
+  background: rgba(227, 27, 45, 0.25);
   color: #7A510B;
-  border: 1px solid rgba(217, 164, 65, 0.5);
+  border: 1px solid rgba(227, 27, 45, 0.5);
 }
 
 .deck-title-std {
@@ -909,9 +909,9 @@
   font-weight: 700;
   padding: 2px 8px;
   border-radius: 4px;
-  background: rgba(217, 164, 65, 0.2);
-  color: #D9A441;
-  border: 1px solid rgba(217, 164, 65, 0.45);
+  background: rgba(227, 27, 45, 0.2);
+  color: #E31B2D;
+  border: 1px solid rgba(227, 27, 45, 0.45);
   flex-shrink: 0;
 }
 
@@ -954,9 +954,9 @@
 }
 
 .selected-badge.is-brass {
-  color: #D9A441;
-  border-color: rgba(217, 164, 65, 0.75);
-  background: rgba(217, 164, 65, 0.15);
+  color: #E31B2D;
+  border-color: rgba(227, 27, 45, 0.75);
+  background: rgba(227, 27, 45, 0.15);
 }
 
 .obsidian-wax-orb {
@@ -1003,7 +1003,7 @@
 
 .carousel-dot.is-active {
   width: 24px;
-  background: #D9A441;
+  background: #E31B2D;
 }
 
 /* Desktop CTA Block */
@@ -1025,7 +1025,7 @@
 }
 
 .desktop-summary-value {
-  color: #D9A441;
+  color: #E31B2D;
   font-weight: 600;
 }
 
@@ -1043,7 +1043,7 @@
   padding: 16px;
   background: linear-gradient(180deg, #F6F1E8 0%, #EAE1D0 100%);
   color: #1C1917;
-  border: 1px solid rgba(217, 164, 65, 0.55);
+  border: 1px solid rgba(227, 27, 45, 0.55);
   box-shadow:
     0 10px 26px rgba(0, 0, 0, 0.48),
     0 3px 0 #CBBFA9,
@@ -1058,7 +1058,7 @@
   height: 16px;
   border-radius: 9999px;
   background-color: #1D0B0F;
-  border: 1px solid rgba(217, 164, 65, 0.4);
+  border: 1px solid rgba(227, 27, 45, 0.4);
   transform: translateY(-50%);
   pointer-events: none;
 }
@@ -1164,7 +1164,7 @@
   box-shadow:
     0 5px 0 #731018,
     0 12px 24px rgba(0, 0, 0, 0.52),
-    inset 0 0 0 2px rgba(217, 164, 65, 0.2),
+    inset 0 0 0 2px rgba(227, 27, 45, 0.2),
     inset 0 1px 0 rgba(255, 224, 200, 0.38);
   transition: transform 100ms ease, box-shadow 100ms ease, filter 150ms ease;
 }
@@ -1223,12 +1223,12 @@
   height: 40px;
   border-radius: 9999px;
   background: rgba(0, 0, 0, 0.25);
-  border: 1px solid rgba(217, 164, 65, 0.55);
+  border: 1px solid rgba(227, 27, 45, 0.55);
   display: flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  color: #F2CA74;
+  color: #F2EDE3;
 }
 
 .desktop-create-text {
@@ -1274,7 +1274,7 @@
   padding: 12px 14px calc(12px + env(safe-area-inset-bottom, 0px));
   background: linear-gradient(180deg, rgba(22, 8, 12, 0.86) 0%, #140609 32%, #0E0406 100%);
   backdrop-filter: blur(10px);
-  border-top: 1px solid rgba(217, 164, 65, 0.28);
+  border-top: 1px solid rgba(227, 27, 45, 0.28);
   box-shadow: 0 -14px 32px rgba(0, 0, 0, 0.72);
 }
 
@@ -1332,12 +1332,12 @@
     border-radius: 20px;
     padding: 28px 32px;
     gap: 20px;
-    border: 1px solid rgba(217, 164, 65, 0.34);
+    border: 1px solid rgba(227, 27, 45, 0.34);
     background: radial-gradient(ellipse at 50% 30%, rgba(64, 24, 33, 0.32) 0%, rgba(18, 6, 9, 0.5) 100%);
     box-shadow:
       0 28px 70px rgba(0, 0, 0, 0.65),
       inset 0 0 0 5px rgba(16, 5, 7, 0.5),
-      inset 0 0 0 6px rgba(217, 164, 65, 0.16);
+      inset 0 0 0 6px rgba(227, 27, 45, 0.16);
   }
 
   .landing-root .corner-bracket {

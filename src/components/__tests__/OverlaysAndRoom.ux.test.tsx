@@ -254,7 +254,7 @@ describe("Overlays & RoomPage UX/UI", () => {
     });
 
     await waitFor(() => {
-      expect(screen.getByText(/ผู้เล่นในโต๊ะ/i)).toBeInTheDocument();
+      expect(screen.getByText("4 / 8 SEATED")).toBeInTheDocument();
     });
 
     act(() => {
