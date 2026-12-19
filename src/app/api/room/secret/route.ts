@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { getAdminDb } from "@/lib/firebaseAdmin";
 import type { PublicRoomState, Role, SecretRoomState } from "@/lib/types";
 
+export const preferredRegion = "sin1";
+
 export async function POST(req: Request) {
   try {
     const body = await req.json();

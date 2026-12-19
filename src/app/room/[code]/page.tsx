@@ -6,6 +6,7 @@ import { doc, onSnapshot } from "firebase/firestore";
 import { GameplayTabletop } from "@/components/GameplayTabletop";
 import { LobbyTabletop } from "@/components/LobbyTabletop";
 import { getClientDb } from "@/lib/firebaseClient";
+import { createRequestId, fetchWithTimeout, isAbortError } from "@/lib/http";
 import { isDuplicatePlayerName, sanitizePlayerName } from "@/lib/roomRules";
 import {
   playTactileSound,
@@ -23,6 +24,22 @@ import type {
 interface LocalSession {
   playerId: string;
   playerToken: string;
+}
+
+type ConnectionStatus = "connecting" | "online" | "reconnecting" | "offline";
+
+const SECRET_MAX_RETRIES = 3;
+const CONNECT_SLOW_MS = 8_000;
+const HEARTBEAT_INTERVAL_MS = 30_000;
+const OFFLINE_THRESHOLD_MS = 45_000;
+
+function getBackupDelayMs(playerId: string | undefined): number {
+  if (!playerId) return 3_000;
+  let hash = 0;
+  for (let i = 0; i < playerId.length; i++) {
+    hash = (hash * 31 + playerId.charCodeAt(i)) | 0;
+  }
+  return 1_800 + (Math.abs(hash) % 2_700);
 }
 
 export default function RoomPage() {
@@ -53,6 +70,10 @@ export default function RoomPage() {
   const [error, setError] = useState<string | null>(null);
   const [kickedMessage, setKickedMessage] = useState<string | null>(null);
   const [timerAlertPulse, setTimerAlertPulse] = useState(false);
+  const [connectionStatus, setConnectionStatus] =
+    useState<ConnectionStatus>("connecting");
+  const [connectSlow, setConnectSlow] = useState(false);
+  const [reconnectNonce, setReconnectNonce] = useState(0);
 
   const [privateMemos, setPrivateMemos] = useState<
     Record<string, "suspect" | "cleared">
@@ -70,6 +91,22 @@ export default function RoomPage() {
   const wasJoinedRef = useRef(false);
   const lastKickExpireAttemptRef = useRef(0);
   const firedAlertThresholdsRef = useRef<Set<string>>(new Set());
+  const reconnectAttemptRef = useRef(0);
+  const reconnectTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const hasRoomRef = useRef(false);
+  const inFlightActionsRef = useRef<Set<string>>(new Set());
+
+  const handleRetryConnection = useCallback(() => {
+    reconnectAttemptRef.current = 0;
+    if (reconnectTimerRef.current) {
+      clearTimeout(reconnectTimerRef.current);
+      reconnectTimerRef.current = null;
+    }
+    setError(null);
+    setConnectSlow(false);
+    setConnectionStatus(hasRoomRef.current ? "reconnecting" : "connecting");
+    setReconnectNonce((n) => n + 1);
+  }, []);
 
   const syncClockSample = useCallback(
     (t0: number, t1: number, serverNow: unknown) => {
@@ -122,30 +159,122 @@ export default function RoomPage() {
     setSessionChecked(true);
   }, [roomCode]);
 
-  // Real-time Firestore listener on `rooms/{roomCode}`
+  // Real-time Firestore listener on `rooms/{roomCode}` with auto-reconnect & network recovery
   useEffect(() => {
     if (!roomCode) return;
+    let active = true;
     const db = getClientDb();
     const roomRef = doc(db, "rooms", roomCode);
 
+    const isOffline =
+      typeof navigator !== "undefined" && navigator.onLine === false;
+    if (isOffline) {
+      setConnectionStatus("offline");
+    } else if (!hasRoomRef.current) {
+      setConnectionStatus("connecting");
+    }
+
+    const slowTimer = hasRoomRef.current
+      ? null
+      : setTimeout(() => {
+          if (active && !hasRoomRef.current) {
+            setConnectSlow(true);
+          }
+        }, CONNECT_SLOW_MS);
+
     const unsubscribe = onSnapshot(
       roomRef,
+      { includeMetadataChanges: true },
       (snap) => {
+        if (!active) return;
+        const fromCache = Boolean(snap.metadata?.fromCache);
+        const browserOffline =
+          typeof navigator !== "undefined" && navigator.onLine === false;
+
         if (!snap.exists()) {
+          if (fromCache && browserOffline) {
+            setConnectionStatus("offline");
+            return;
+          }
+          hasRoomRef.current = false;
+          setConnectSlow(false);
+          setConnectionStatus("online");
           setRoom(null);
           setRoomMissing(true);
           return;
         }
+
+        hasRoomRef.current = true;
+        setConnectSlow(false);
         setRoomMissing(false);
         setRoom(snap.data() as PublicRoomState);
+
+        if (browserOffline) {
+          setConnectionStatus("offline");
+        } else if (fromCache) {
+          setConnectionStatus("reconnecting");
+        } else {
+          reconnectAttemptRef.current = 0;
+          setConnectionStatus("online");
+        }
       },
       (err) => {
+        if (!active) return;
+        const browserOffline =
+          typeof navigator !== "undefined" && navigator.onLine === false;
+        setConnectionStatus(browserOffline ? "offline" : "reconnecting");
         setError(err.message);
+
+        const attempt = reconnectAttemptRef.current;
+        reconnectAttemptRef.current = Math.min(attempt + 1, 6);
+        const delayMs = Math.min(1_000 * Math.pow(2, attempt), 15_000);
+        if (reconnectTimerRef.current) {
+          clearTimeout(reconnectTimerRef.current);
+        }
+        reconnectTimerRef.current = setTimeout(() => {
+          if (active) {
+            setReconnectNonce((n) => n + 1);
+          }
+        }, delayMs);
       }
     );
 
-    return () => unsubscribe();
-  }, [roomCode]);
+    return () => {
+      active = false;
+      if (slowTimer) clearTimeout(slowTimer);
+      if (reconnectTimerRef.current) {
+        clearTimeout(reconnectTimerRef.current);
+        reconnectTimerRef.current = null;
+      }
+      unsubscribe();
+    };
+  }, [roomCode, reconnectNonce]);
+
+  // Recover listener on browser online/offline or returning from background tab (iOS Safari)
+  useEffect(() => {
+    const onOffline = () => {
+      setConnectionStatus("offline");
+    };
+    const onOnline = () => {
+      handleRetryConnection();
+    };
+    const onVisibility = () => {
+      if (
+        document.visibilityState === "visible" &&
+        connectionStatus !== "online"
+      ) {
+        handleRetryConnection();
+      }
+    };
+    window.addEventListener("offline", onOffline);
+    window.addEventListener("online", onOnline);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.removeEventListener("offline", onOffline);
+      window.removeEventListener("online", onOnline);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [connectionStatus, handleRetryConnection]);
 
   // Unlock iOS Safari AudioContext on first user touch & keep Screen Wake Lock during timers
   useEffect(() => {
@@ -201,42 +330,75 @@ export default function RoomPage() {
   const effectiveTableSound =
     soundEnabled && (!tableAudioOnly || isHost || isMaster);
 
-  // Fetch player's private role & word when round starts, skips, or advances phases
-  const secretFetchKey = room
+  // Fetch player's private role & word ONLY when key fields change (avoids refetch storm)
+  const isInActiveRoom = Boolean(room && currentPlayer && room.status !== "lobby");
+  const secretFetchKey = isInActiveRoom && room
     ? `${room.status}:${room.caseNumber}:${room.skipUsed}:${room.wordVersion ?? 1}:${session?.playerId ?? ""}`
     : "";
+  const sessionPlayerId = session?.playerId ?? "";
+  const sessionPlayerToken = session?.playerToken ?? "";
 
   useEffect(() => {
-    if (!room || !session || !currentPlayer || room.status === "lobby") {
+    if (!secretFetchKey || !sessionPlayerId || !sessionPlayerToken) {
       setSecret(null);
       return;
     }
 
     let cancelled = false;
-    const t0 = Date.now();
-    fetch("/api/room/secret", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        roomCode,
-        playerId: session.playerId,
-        playerToken: session.playerToken,
-      }),
-    })
-      .then((res) => res.json())
-      .then((data) => {
+    let retryTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const loadSecret = async (attempt: number) => {
+      const t0 = Date.now();
+      try {
+        const res = await fetchWithTimeout(
+          "/api/room/secret",
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              roomCode,
+              playerId: sessionPlayerId,
+              playerToken: sessionPlayerToken,
+            }),
+          },
+          8_000
+        );
+        const data = await res.json().catch(() => null);
         if (cancelled) return;
         syncClockSample(t0, Date.now(), data?.serverNow);
-        if (data?.role) {
+        if (res.ok && data?.role) {
           setSecret(data as SecretRevealResponse);
+          return;
         }
-      })
-      .catch(() => {});
+        if (res.status >= 400 && res.status < 500) {
+          return;
+        }
+        throw new Error(data?.error || "Failed to load secret");
+      } catch {
+        if (cancelled) return;
+        if (attempt < SECRET_MAX_RETRIES) {
+          const delayMs = 600 * Math.pow(2, attempt);
+          retryTimer = setTimeout(() => {
+            void loadSecret(attempt + 1);
+          }, delayMs);
+        }
+      }
+    };
+
+    void loadSecret(0);
 
     return () => {
       cancelled = true;
+      if (retryTimer) clearTimeout(retryTimer);
     };
-  }, [secretFetchKey, roomCode, room, session, currentPlayer, syncClockSample]);
+  }, [
+    secretFetchKey,
+    roomCode,
+    sessionPlayerId,
+    sessionPlayerToken,
+    reconnectNonce,
+    syncClockSample,
+  ]);
 
   // Reset local round memo & sound cues on room state changes
   useEffect(() => {
@@ -272,7 +434,7 @@ export default function RoomPage() {
       if (!session) return false;
       const t0 = Date.now();
       try {
-        const res = await fetch("/api/room/action", {
+        const res = await fetchWithTimeout("/api/room/action", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -296,11 +458,14 @@ export default function RoomPage() {
   const sendAction = useCallback(
     async (action: string, extra: Record<string, unknown> = {}) => {
       if (!session) return;
+      if (inFlightActionsRef.current.has(action)) return;
+      inFlightActionsRef.current.add(action);
       setError(null);
       setBusyAction(true);
       const t0 = Date.now();
+      const requestId = createRequestId();
       try {
-        const res = await fetch("/api/room/action", {
+        const res = await fetchWithTimeout("/api/room/action", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -308,6 +473,7 @@ export default function RoomPage() {
             playerId: session.playerId,
             playerToken: session.playerToken,
             action,
+            requestId,
             ...extra,
           }),
         });
@@ -315,13 +481,31 @@ export default function RoomPage() {
         syncClockSample(t0, Date.now(), data?.serverNow);
         if (!res.ok) throw new Error(data.error || "ดำเนินการไม่สำเร็จ");
       } catch (err) {
-        setError(err instanceof Error ? err.message : "เกิดข้อผิดพลาด");
+        if (isAbortError(err)) {
+          setError("การเชื่อมต่อหมดเวลา กรุณาลองใหม่อีกครั้ง");
+        } else {
+          setError(err instanceof Error ? err.message : "เกิดข้อผิดพลาด");
+        }
       } finally {
+        inFlightActionsRef.current.delete(action);
         setBusyAction(false);
       }
     },
     [roomCode, session, syncClockSample]
   );
+
+  // Lightweight heartbeat every 30s while tab is visible (for Host/Master disconnect recovery)
+  useEffect(() => {
+    if (!room || !session || (!currentPlayer && !pendingPlayer)) return;
+    const ping = () => {
+      if (document.visibilityState !== "visible") return;
+      if (typeof navigator !== "undefined" && navigator.onLine === false) return;
+      void sendSilentAction("heartbeat");
+    };
+    ping();
+    const id = setInterval(ping, HEARTBEAT_INTERVAL_MS);
+    return () => clearInterval(id);
+  }, [Boolean(room), session?.playerId, Boolean(currentPlayer || pendingPlayer), sendSilentAction]);
 
   const syncedNowMs = nowMs + serverOffsetMs;
 
@@ -416,15 +600,31 @@ export default function RoomPage() {
   ]);
 
   // Auto-notify server on Phase 1 timeout and Vote timeout (NEVER auto-skip Phase 2!)
+  // Host/Master notifies immediately; other clients wait a jittered backup delay to avoid transaction contention.
+  const isAuthorityNotifier = isMaster || isHost;
+  const backupTimeoutDelayMs = useMemo(
+    () => (isAuthorityNotifier ? 0 : getBackupDelayMs(session?.playerId)),
+    [isAuthorityNotifier, session?.playerId]
+  );
+
   useEffect(() => {
     if (!room || !session || !currentPlayer) return;
+    const overdueMs = remainingSec <= 0 ? Math.max(0, syncedNowMs - (
+      room.status === "phase1"
+        ? room.phaseStartedAt + room.phase1DurationSec * 1000
+        : room.status === "vote"
+        ? room.phaseStartedAt + (room.voteDurationSec ?? 60) * 1000
+        : syncedNowMs
+    )) : -1;
+
     if (
       room.status === "phase1" &&
       room.phase1PausedAt == null &&
       !pickingGuesser &&
       remainingSec <= 0 &&
+      overdueMs >= backupTimeoutDelayMs &&
       !timeoutInFlightRef.current &&
-      nowMs - lastTimeoutAttemptRef.current >= 1_500
+      nowMs - lastTimeoutAttemptRef.current >= 2_000
     ) {
       lastTimeoutAttemptRef.current = nowMs;
       timeoutInFlightRef.current = true;
@@ -436,8 +636,9 @@ export default function RoomPage() {
     if (
       room.status === "vote" &&
       remainingSec <= 0 &&
+      overdueMs >= backupTimeoutDelayMs &&
       !voteTimeoutInFlightRef.current &&
-      nowMs - lastVoteTimeoutAttemptRef.current >= 1_500 &&
+      nowMs - lastVoteTimeoutAttemptRef.current >= 2_000 &&
       (!room.voteTimedOut || room.voteSubmittedIds.length >= 1)
     ) {
       lastVoteTimeoutAttemptRef.current = nowMs;
@@ -446,7 +647,17 @@ export default function RoomPage() {
         voteTimeoutInFlightRef.current = false;
       });
     }
-  }, [room, session, currentPlayer, pickingGuesser, remainingSec, nowMs, sendSilentAction]);
+  }, [
+    room,
+    session,
+    currentPlayer,
+    pickingGuesser,
+    remainingSec,
+    nowMs,
+    syncedNowMs,
+    backupTimeoutDelayMs,
+    sendSilentAction,
+  ]);
 
   // Track if current player was voted out of the room
   useEffect(() => {
@@ -469,19 +680,19 @@ export default function RoomPage() {
     }
   }, [room, session, currentPlayer, pendingPlayer, sessionChecked, roomCode]);
 
-  // Auto-expire kick votes at 30s
+  // Auto-expire kick votes at 30s (host/master first, jittered backup for others)
   useEffect(() => {
     if (!room || !session || !currentPlayer) return;
 
     if (
       room.kickVote &&
-      syncedNowMs >= room.kickVote.expiresAt &&
+      syncedNowMs >= room.kickVote.expiresAt + backupTimeoutDelayMs &&
       nowMs - lastKickExpireAttemptRef.current >= 4_000
     ) {
       lastKickExpireAttemptRef.current = nowMs;
       void sendSilentAction("resolve_expired_kick_vote");
     }
-  }, [room, session, currentPlayer, nowMs, syncedNowMs, sendSilentAction]);
+  }, [room, session, currentPlayer, nowMs, syncedNowMs, backupTimeoutDelayMs, sendSilentAction]);
 
   const triggerDepress = useCallback((key: string) => {
     setDepressedKey(key);
@@ -581,7 +792,7 @@ export default function RoomPage() {
     setJoining(true);
     try {
       localStorage.setItem("insider_player_name", clean);
-      const res = await fetch("/api/room/join", {
+      const res = await fetchWithTimeout("/api/room/join", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ roomCode, playerName: clean }),
@@ -600,7 +811,11 @@ export default function RoomPage() {
       );
       setSession(newSession);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "เข้าห้องไม่สำเร็จ");
+      if (err instanceof DOMException && err.name === "AbortError") {
+        setError("การเชื่อมต่อหมดเวลา กรุณาลองเข้าห้องใหม่อีกครั้ง");
+      } else {
+        setError(err instanceof Error ? err.message : "เข้าห้องไม่สำเร็จ");
+      }
     } finally {
       setJoining(false);
     }
@@ -648,6 +863,24 @@ export default function RoomPage() {
     playTactileSound("peek", soundEnabled);
   }
 
+  const isHostOffline = useMemo(() => {
+    if (!room || !currentPlayer || isHost) return false;
+    const hostPlayer = room.players.find((p) => p.id === room.hostId);
+    if (!hostPlayer || hostPlayer.isBot) return false;
+    const lastSeen = room.lastSeenByPlayerId?.[room.hostId];
+    if (typeof lastSeen !== "number") return false;
+    return syncedNowMs - lastSeen > OFFLINE_THRESHOLD_MS;
+  }, [room, currentPlayer, isHost, syncedNowMs]);
+
+  const isMasterOffline = useMemo(() => {
+    if (!room || !room.masterId || !isHost || isMaster) return false;
+    const masterPlayer = room.players.find((p) => p.id === room.masterId);
+    if (!masterPlayer || masterPlayer.isBot) return false;
+    const lastSeen = room.lastSeenByPlayerId?.[room.masterId];
+    if (typeof lastSeen !== "number") return false;
+    return syncedNowMs - lastSeen > OFFLINE_THRESHOLD_MS;
+  }, [room, isHost, isMaster, syncedNowMs]);
+
   if (roomMissing) {
     return (
       <main className="tabletop-stage">
@@ -686,17 +919,95 @@ export default function RoomPage() {
           <div className="lobby-playmat lobby-playmat--compact">
             <div>
               <span className="case-seal mono">
-                CONNECTING TO ROOM {roomCode}...
+                {connectionStatus === "offline"
+                  ? `OFFLINE • ROOM ${roomCode}`
+                  : `CONNECTING TO ROOM ${roomCode}...`}
               </span>
               <p className="lobby-sub">
-                กำลังเชื่อมต่อแฟ้มคดีจาก Google Firestore...
+                {connectionStatus === "offline"
+                  ? "ไม่พบการเชื่อมต่ออินเทอร์เน็ต กรุณาตรวจสอบสัญญาณแล้วลองใหม่"
+                  : connectSlow
+                  ? "การเชื่อมต่อใช้เวลานานกว่าปกติ อาจเกิดจากสัญญาณเน็ตหรือไฟร์วอลล์"
+                  : "กำลังเชื่อมต่อแฟ้มคดีจาก Google Firestore..."}
               </p>
             </div>
+            {(connectSlow || connectionStatus === "offline" || error) && (
+              <div className="lobby-bottom-pack" style={{ marginTop: 12 }}>
+                {error && <div className="error-banner">{error}</div>}
+                <button
+                  type="button"
+                  className="play-primary-btn"
+                  onClick={handleRetryConnection}
+                >
+                  <span>ลองเชื่อมต่อใหม่</span>
+                </button>
+                <button
+                  type="button"
+                  className="chip-action"
+                  onClick={() => router.push("/")}
+                >
+                  กลับหน้าหลัก
+                </button>
+              </div>
+            )}
           </div>
         </section>
       </main>
     );
   }
+
+  const connectionBanner =
+    connectionStatus === "offline" || connectionStatus === "reconnecting" ? (
+      <div
+        role="status"
+        aria-live="polite"
+        style={{
+          position: "fixed",
+          top: 10,
+          left: "50%",
+          transform: "translateX(-50%)",
+          zIndex: 9999,
+          display: "flex",
+          alignItems: "center",
+          gap: 10,
+          padding: "6px 14px",
+          borderRadius: 999,
+          background:
+            connectionStatus === "offline"
+              ? "rgba(120, 20, 28, 0.94)"
+              : "rgba(38, 28, 12, 0.94)",
+          border:
+            connectionStatus === "offline"
+              ? "1px solid rgba(255, 110, 120, 0.65)"
+              : "1px solid rgba(217, 164, 65, 0.65)",
+          color: "#FAF6EE",
+          fontSize: 12,
+          boxShadow: "0 6px 20px rgba(0,0,0,0.45)",
+          whiteSpace: "nowrap",
+        }}
+      >
+        <span>
+          {connectionStatus === "offline"
+            ? "ออฟไลน์ — กำลังรอสัญญาณอินเทอร์เน็ต"
+            : "สัญญาณไม่เสถียร — กำลังเชื่อมต่อใหม่..."}
+        </span>
+        <button
+          type="button"
+          onClick={handleRetryConnection}
+          style={{
+            background: "rgba(255,255,255,0.14)",
+            border: "1px solid rgba(255,255,255,0.3)",
+            color: "#FAF6EE",
+            borderRadius: 999,
+            padding: "2px 8px",
+            fontSize: 11,
+            cursor: "pointer",
+          }}
+        >
+          ลองใหม่
+        </button>
+      </div>
+    ) : null;
 
   // Friend opened invite URL `/room/XXXX` and is queued for the next round
   if (session && !currentPlayer && pendingPlayer) {
@@ -826,10 +1137,89 @@ export default function RoomPage() {
     );
   }
 
+  const masterRecoveryAction =
+    isMasterOffline && room.status === "phase2"
+      ? { action: "start_vote", label: "เริ่มโหวตแทน Master" }
+      : isMasterOffline && room.status === "verdictSealed"
+      ? { action: "reveal_verdict", label: "ตรวจโหวตแทน Master" }
+      : isMasterOffline && room.status === "verdictChecked"
+      ? { action: "reveal_insider", label: "เฉลย Insider แทน Master" }
+      : null;
+
+  const recoveryBanner =
+    isHostOffline || masterRecoveryAction ? (
+      <div
+        role="status"
+        style={{
+          position: "fixed",
+          bottom: 12,
+          left: "50%",
+          transform: "translateX(-50%)",
+          zIndex: 9998,
+          display: "flex",
+          alignItems: "center",
+          gap: 10,
+          padding: "7px 14px",
+          borderRadius: 999,
+          background: "rgba(38, 28, 12, 0.95)",
+          border: "1px solid rgba(217, 164, 65, 0.7)",
+          color: "#FAF6EE",
+          fontSize: 12,
+          boxShadow: "0 6px 20px rgba(0,0,0,0.45)",
+          whiteSpace: "nowrap",
+        }}
+      >
+        <span>
+          {isHostOffline
+            ? "Host ขาดการเชื่อมต่อชั่วคราว"
+            : "Master ขาดการเชื่อมต่อชั่วคราว"}
+        </span>
+        {isHostOffline && (
+          <button
+            type="button"
+            disabled={busyAction}
+            onClick={() => void sendAction("claim_host")}
+            style={{
+              background: "rgba(217,164,65,0.22)",
+              border: "1px solid rgba(217,164,65,0.65)",
+              color: "#F2CA74",
+              borderRadius: 999,
+              padding: "3px 10px",
+              fontSize: 11,
+              cursor: "pointer",
+            }}
+          >
+            รับช่วงเป็น Host
+          </button>
+        )}
+        {masterRecoveryAction && (
+          <button
+            type="button"
+            disabled={busyAction}
+            onClick={() => void sendAction(masterRecoveryAction.action)}
+            style={{
+              background: "rgba(217,164,65,0.22)",
+              border: "1px solid rgba(217,164,65,0.65)",
+              color: "#F2CA74",
+              borderRadius: 999,
+              padding: "3px 10px",
+              fontSize: 11,
+              cursor: "pointer",
+            }}
+          >
+            {masterRecoveryAction.label}
+          </button>
+        )}
+      </div>
+    ) : null;
+
   // ==================== LOBBY TABLETOP VIEW ====================
   if (room.status === "lobby") {
     return (
-      <LobbyTabletop
+      <>
+        {connectionBanner}
+        {recoveryBanner}
+        <LobbyTabletop
         room={room}
         currentPlayerId={currentPlayer.id}
         nowMs={syncedNowMs}
@@ -884,12 +1274,16 @@ export default function RoomPage() {
         onAction={(action, extra) => void sendAction(action, extra)}
         onLeaveLobby={() => void handleLeaveRoom()}
       />
+      </>
     );
   }
 
   // ==================== ACTIVE MATCH (DIGITAL TABLETOP GAMEPLAY) ====================
   return (
-    <GameplayTabletop
+    <>
+      {connectionBanner}
+      {recoveryBanner}
+      <GameplayTabletop
       room={room}
       currentPlayerId={currentPlayer.id}
       secret={secret}
@@ -957,5 +1351,6 @@ export default function RoomPage() {
       onAction={(action, extra) => void sendAction(action, extra)}
       onLeaveGame={() => void handleLeaveRoom()}
     />
+    </>
   );
 }

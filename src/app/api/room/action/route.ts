@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { Timestamp } from "firebase-admin/firestore";
 import { pickRandomWord } from "@/data/words";
 import { getAdminDb } from "@/lib/firebaseAdmin";
 import {
@@ -456,6 +457,27 @@ function removePlayersAndReconcile(
   };
 }
 
+const ROOM_TTL_MS = 24 * 60 * 60 * 1000;
+const OFFLINE_THRESHOLD_MS = 45_000;
+const MAX_RECENT_REQUEST_IDS = 20;
+
+function isPlayerOffline(
+  room: PublicRoomState,
+  targetPlayerId: string | null,
+  now: number
+): boolean {
+  if (!targetPlayerId) return false;
+  const target = room.players.find((p) => p.id === targetPlayerId);
+  if (!target) return true;
+  if (target.isBot) return false;
+  const lastSeen = room.lastSeenByPlayerId?.[targetPlayerId];
+  // If no heartbeat has ever been recorded for this player, treat as online so fresh games are never hijacked.
+  if (typeof lastSeen !== "number") return false;
+  return now - lastSeen > OFFLINE_THRESHOLD_MS;
+}
+
+export const preferredRegion = "sin1";
+
 export async function POST(req: Request) {
   try {
     const body = await req.json();
@@ -463,6 +485,10 @@ export async function POST(req: Request) {
     const playerId = String(body?.playerId ?? "");
     const playerToken = String(body?.playerToken ?? "");
     const action = String(body?.action ?? "");
+    const requestId =
+      typeof body?.requestId === "string" && body.requestId.trim().length > 0
+        ? body.requestId.trim().slice(0, 64)
+        : null;
 
     if (!roomCode || !playerId || !playerToken || !action) {
       return NextResponse.json({ error: "Missing parameters" }, { status: 400 });
@@ -490,12 +516,64 @@ export async function POST(req: Request) {
       }
 
       const now = Date.now();
+      const recentIds = secret.recentRequestIds ?? [];
+      if (requestId && recentIds.includes(requestId)) {
+        return { status: 200, payload: { ok: true, deduplicated: true } };
+      }
+
+      const markRequestHandled = () => {
+        if (!requestId || action === "heartbeat") return;
+        const nextIds = [...recentIds, requestId].slice(-MAX_RECENT_REQUEST_IDS);
+        tx.update(secretRef, { recentRequestIds: nextIds });
+      };
+
+      const markSeen = () => {
+        const isMember =
+          room.players.some((p) => p.id === playerId) ||
+          (room.pendingPlayers ?? []).some((p) => p.id === playerId);
+        if (!isMember) return;
+        tx.update(roomRef, { [`lastSeenByPlayerId.${playerId}`]: now });
+      };
+
       const expiredKickClear =
         room.kickVote && now >= room.kickVote.expiresAt
           ? { kickVote: null }
           : {};
 
       switch (action) {
+        case "heartbeat": {
+          markSeen();
+          return { status: 200, payload: { ok: true } };
+        }
+
+        case "claim_host": {
+          const caller = room.players.find((p) => p.id === playerId);
+          if (!caller || caller.isBot) {
+            return {
+              status: 403,
+              payload: { error: "เฉพาะผู้เล่นในโต๊ะเท่านั้นที่รับช่วง Host ได้" },
+            };
+          }
+          if (playerId === room.hostId) {
+            return { status: 200, payload: { ok: true } };
+          }
+          if (!isPlayerOffline(room, room.hostId, now)) {
+            return {
+              status: 409,
+              payload: { error: "Host ปัจจุบันยังออนไลน์อยู่" },
+            };
+          }
+          const prevHost = room.players.find((p) => p.id === room.hostId);
+          tx.update(roomRef, {
+            hostId: playerId,
+            [`lastSeenByPlayerId.${playerId}`]: now,
+            systemNotice: `${caller.name} รับช่วงเป็น Host แทน ${prevHost?.name ?? "Host เดิม"} (ขาดการเชื่อมต่อ)`,
+            systemNoticeAt: now,
+            updatedAt: now,
+          });
+          markRequestHandled();
+          return { status: 200, payload: { ok: true } };
+        }
         case "add_bot": {
           if (room.status !== "lobby" || playerId !== room.hostId) {
             return {
@@ -763,6 +841,15 @@ export async function POST(req: Request) {
           if (!sender) {
             return { status: 200, payload: { ok: true } };
           }
+          const remainingHumans = [
+            ...room.players.filter((p) => p.id !== playerId && !p.isBot),
+            ...(room.pendingPlayers ?? []).filter((p) => p.id !== playerId && !p.isBot),
+          ];
+          if (remainingHumans.length === 0) {
+            tx.delete(secretRef);
+            tx.delete(roomRef);
+            return { status: 200, payload: { ok: true, roomDeleted: true } };
+          }
           const reconciled = removePlayersAndReconcile(
             room,
             secret,
@@ -880,8 +967,17 @@ export async function POST(req: Request) {
             null,
             remainingPending
           );
-          tx.update(roomRef, started.roomPatch);
-          tx.update(secretRef, started.secretPatch);
+          const expiresAt = Timestamp.fromMillis(now + ROOM_TTL_MS);
+          tx.update(roomRef, {
+            ...started.roomPatch,
+            [`lastSeenByPlayerId.${playerId}`]: now,
+            expiresAt,
+          });
+          tx.update(secretRef, {
+            ...started.secretPatch,
+            expiresAt,
+            ...(requestId ? { recentRequestIds: [...recentIds, requestId].slice(-MAX_RECENT_REQUEST_IDS) } : {}),
+          });
           return { status: 200, payload: { ok: true } };
         }
 
@@ -1027,9 +1123,11 @@ export async function POST(req: Request) {
           tx.update(roomRef, {
             signals: [...room.signals, entry],
             lastSignal: entry,
+            [`lastSeenByPlayerId.${playerId}`]: now,
             ...expiredKickClear,
             updatedAt: now,
           });
+          markRequestHandled();
           return { status: 200, payload: { ok: true } };
         }
 
@@ -1044,9 +1142,11 @@ export async function POST(req: Request) {
           tx.update(roomRef, {
             signals: nextSignals,
             lastSignal: nextSignals[nextSignals.length - 1] ?? null,
+            [`lastSeenByPlayerId.${playerId}`]: now,
             ...expiredKickClear,
             updatedAt: now,
           });
+          markRequestHandled();
           return { status: 200, payload: { ok: true } };
         }
 
@@ -1192,6 +1292,7 @@ export async function POST(req: Request) {
               phase2ExtendCount: nextCount,
               systemNotice: `⏳ หมดเวลาแล้ว แต่ Master ขอต่อเวลาเจรจาอีก +${addSec} วินาที!`,
               systemNoticeAt: now,
+              [`lastSeenByPlayerId.${playerId}`]: now,
               ...expiredKickClear,
               updatedAt: now,
             });
@@ -1203,10 +1304,12 @@ export async function POST(req: Request) {
               phase2ExtendCount: nextCount,
               systemNotice: `⏳ Master เพิ่มเวลาเจรจา +${addSec} วินาที (ครั้งที่ ${nextCount})`,
               systemNoticeAt: now,
+              [`lastSeenByPlayerId.${playerId}`]: now,
               ...expiredKickClear,
               updatedAt: now,
             });
           }
+          markRequestHandled();
           return { status: 200, payload: { ok: true } };
         }
 
@@ -1269,7 +1372,9 @@ export async function POST(req: Request) {
           if (room.status !== "phase2") {
             return { status: 200, payload: { ok: true } };
           }
-          if (playerId !== secret.masterId) {
+          const masterOffline = isPlayerOffline(room, secret.masterId, now);
+          const canOverride = playerId === room.hostId && masterOffline;
+          if (playerId !== secret.masterId && !canOverride) {
             return {
               status: 403,
               payload: {
@@ -1280,9 +1385,17 @@ export async function POST(req: Request) {
           const enterV = enterVoteState(room, secret, now);
           tx.update(roomRef, {
             ...enterV.roomPatch,
+            [`lastSeenByPlayerId.${playerId}`]: now,
+            ...(canOverride
+              ? {
+                  systemNotice: "Host เริ่มช่วงโหวตแทน Master (ขาดการเชื่อมต่อ)",
+                  systemNoticeAt: now,
+                }
+              : {}),
             ...expiredKickClear,
           });
           tx.update(secretRef, enterV.secretPatch);
+          markRequestHandled();
           return { status: 200, payload: { ok: true } };
         }
 
@@ -1381,7 +1494,9 @@ export async function POST(req: Request) {
               payload: { error: "ยังไม่ถึงขั้นตอนตรวจผู้ถูกโหวต" },
             };
           }
-          if (playerId !== secret.masterId) {
+          const masterOfflineForVerdict = isPlayerOffline(room, secret.masterId, now);
+          const canOverrideVerdict = playerId === room.hostId && masterOfflineForVerdict;
+          if (playerId !== secret.masterId && !canOverrideVerdict) {
             return {
               status: 403,
               payload: { error: "เฉพาะ Master เท่านั้นที่อนุญาตเปิดเฉลยได้" },
@@ -1429,7 +1544,9 @@ export async function POST(req: Request) {
               payload: { error: "ยังไม่ถึงขั้นตอนเฉลย Insider ตัวจริง" },
             };
           }
-          if (playerId !== secret.masterId) {
+          const masterOfflineForVerdict = isPlayerOffline(room, secret.masterId, now);
+          const canOverrideVerdict = playerId === room.hostId && masterOfflineForVerdict;
+          if (playerId !== secret.masterId && !canOverrideVerdict) {
             return {
               status: 403,
               payload: { error: "เฉพาะ Master เท่านั้นที่อนุญาตเปิดเฉลยได้" },
@@ -1477,8 +1594,16 @@ export async function POST(req: Request) {
             null,
             remainingPending
           );
-          tx.update(roomRef, reset.roomPatch);
-          tx.update(secretRef, reset.secretPatch);
+          tx.update(roomRef, {
+            ...reset.roomPatch,
+            [`lastSeenByPlayerId.${playerId}`]: now,
+            expiresAt: Timestamp.fromMillis(now + ROOM_TTL_MS),
+          });
+          tx.update(secretRef, {
+            ...reset.secretPatch,
+            expiresAt: Timestamp.fromMillis(now + ROOM_TTL_MS),
+            ...(requestId ? { recentRequestIds: [...recentIds, requestId].slice(-MAX_RECENT_REQUEST_IDS) } : {}),
+          });
           return { status: 200, payload: { ok: true } };
         }
 

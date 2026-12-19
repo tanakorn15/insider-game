@@ -1,5 +1,5 @@
 import { initializeApp, getApps, getApp, type FirebaseApp } from "firebase/app";
-import { getFirestore, type Firestore } from "firebase/firestore";
+import { initializeFirestore, getFirestore, type Firestore } from "firebase/firestore";
 
 const firebaseConfig = {
   apiKey: process.env.NEXT_PUBLIC_FIREBASE_API_KEY,
@@ -25,7 +25,19 @@ export function getClientApp(): FirebaseApp {
  */
 export function getClientDb(): Firestore {
   if (!cachedDb) {
-    cachedDb = getFirestore(getClientApp(), DATABASE_ID);
+    const app = getClientApp();
+    try {
+      cachedDb = initializeFirestore(
+        app,
+        {
+          experimentalAutoDetectLongPolling: true,
+        },
+        DATABASE_ID
+      );
+    } catch {
+      // Fallback when Firestore was already initialized (e.g., Next.js HMR)
+      cachedDb = getFirestore(app, DATABASE_ID);
+    }
   }
   return cachedDb;
 }

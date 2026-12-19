@@ -10,6 +10,7 @@ import {
 import { useRouter } from "next/navigation";
 import { WORD_BANK } from "@/data/words";
 import { sanitizePlayerName } from "@/lib/roomRules";
+import { fetchWithTimeout, isAbortError } from "@/lib/http";
 import { playTactileSound } from "@/lib/sound";
 import type { DeckId } from "@/lib/types";
 import "./home.css";
@@ -473,7 +474,7 @@ export default function HomePage() {
     playTactileSound("stamp", soundEnabled);
     setLoading("create");
     try {
-      const res = await fetch("/api/room/create", {
+      const res = await fetchWithTimeout("/api/room/create", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ playerName: cleanName, deck: selectedDeck }),
@@ -489,7 +490,13 @@ export default function HomePage() {
       );
       router.push(`/room/${data.roomCode}`);
     } catch (err) {
-      setApiError(err instanceof Error ? err.message : "เกิดข้อผิดพลาด");
+      setApiError(
+        isAbortError(err)
+          ? "การเชื่อมต่อหมดเวลา กรุณาลองใหม่อีกครั้ง"
+          : err instanceof Error
+          ? err.message
+          : "เกิดข้อผิดพลาด"
+      );
       playTactileSound("error", soundEnabled);
       setLoading(null);
     }
@@ -519,7 +526,7 @@ export default function HomePage() {
       );
       const existing = existingRaw ? JSON.parse(existingRaw) : null;
 
-      const res = await fetch("/api/room/join", {
+      const res = await fetchWithTimeout("/api/room/join", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -540,7 +547,13 @@ export default function HomePage() {
       );
       router.push(`/room/${data.roomCode}`);
     } catch (err) {
-      setApiError(err instanceof Error ? err.message : "เกิดข้อผิดพลาด");
+      setApiError(
+        isAbortError(err)
+          ? "การเชื่อมต่อหมดเวลา กรุณาลองใหม่อีกครั้ง"
+          : err instanceof Error
+          ? err.message
+          : "เกิดข้อผิดพลาด"
+      );
       playTactileSound("error", soundEnabled);
       setLoading(null);
     }

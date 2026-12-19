@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { Timestamp } from "firebase-admin/firestore";
 import { getAdminDb } from "@/lib/firebaseAdmin";
 import {
   PHASE1_DURATION_SEC,
@@ -10,6 +11,8 @@ import {
 } from "@/lib/gameEngine";
 import { sanitizePlayerName } from "@/lib/roomRules";
 import type { DeckId, PublicRoomState, SecretRoomState } from "@/lib/types";
+
+export const preferredRegion = "sin1";
 
 export async function POST(req: Request) {
   try {
@@ -25,16 +28,24 @@ export async function POST(req: Request) {
     }
 
     const db = getAdminDb();
+    const now = Date.now();
+    const ROOM_TTL_MS = 24 * 60 * 60 * 1000;
     let roomCode = generateRoomCode(4);
     for (let attempt = 0; attempt < 5; attempt++) {
       const existing = await db.collection("rooms").doc(roomCode).get();
       if (!existing.exists) break;
+      const data = existing.data() as PublicRoomState | undefined;
+      const exp = data?.expiresAt as { toMillis?: () => number } | undefined;
+      const isExpired =
+        (exp && typeof exp.toMillis === "function" && exp.toMillis() <= now) ||
+        (typeof data?.updatedAt === "number" && data.updatedAt <= now - ROOM_TTL_MS);
+      if (isExpired) break;
       roomCode = generateRoomCode(4);
     }
 
     const playerId = generateId("p");
     const playerToken = generateSecretToken();
-    const now = Date.now();
+    const expiresAt = Timestamp.fromMillis(now + ROOM_TTL_MS);
 
     const publicRoom: PublicRoomState = {
       code: roomCode,
@@ -84,8 +95,10 @@ export async function POST(req: Request) {
       scoreboard: { citizens: 0, insider: 0, timeout: 0 },
       usedWords: [],
       kickVote: null,
+      lastSeenByPlayerId: { [playerId]: now },
       systemNotice: null,
       systemNoticeAt: 0,
+      expiresAt,
       updatedAt: now,
     };
 
@@ -97,6 +110,8 @@ export async function POST(req: Request) {
       playerTokens: { [playerId]: playerToken },
       votes: {},
       pendingVerdict: null,
+      recentRequestIds: [],
+      expiresAt,
     };
 
     const batch = db.batch();

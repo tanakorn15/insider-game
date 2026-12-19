@@ -10,8 +10,14 @@ import type { PublicRoomState } from "@/lib/types";
 import { playTactileSound, vibrate } from "@/lib/sound";
 
 const pushMock = vi.fn();
-let snapshotCb: ((snap: { exists: () => boolean; data: () => PublicRoomState }) => void) | null =
-  null;
+let snapshotCb:
+  | ((snap: {
+      exists: () => boolean;
+      data: () => PublicRoomState;
+      metadata?: { fromCache: boolean };
+    }) => void)
+  | null = null;
+let snapshotErrCb: ((err: Error) => void) | null = null;
 
 vi.mock("next/navigation", () => ({
   useParams: () => ({ code: "ab12" }),
@@ -28,8 +34,14 @@ vi.mock("qrcode", () => ({
 
 vi.mock("firebase/firestore", () => ({
   doc: vi.fn((_db, _col, code) => ({ code })),
-  onSnapshot: vi.fn((_ref, onNext) => {
-    snapshotCb = onNext;
+  onSnapshot: vi.fn((_ref, optionsOrNext, maybeNext, maybeErr) => {
+    if (typeof optionsOrNext === "function") {
+      snapshotCb = optionsOrNext;
+      snapshotErrCb = maybeNext ?? null;
+    } else {
+      snapshotCb = maybeNext ?? null;
+      snapshotErrCb = maybeErr ?? null;
+    }
     return vi.fn();
   }),
 }));
@@ -57,6 +69,7 @@ describe("Overlays & RoomPage UX/UI", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     snapshotCb = null;
+    snapshotErrCb = null;
   });
 
   it("renders RulesModal with updated single-vote and Master reveal rules and closes on button click", async () => {
@@ -321,5 +334,129 @@ describe("Overlays & RoomPage UX/UI", () => {
       .slice(callsBeforeSpace)
       .filter(([url]) => String(url).includes("/api/room/action"));
     expect(newActionCalls).toHaveLength(0);
+  });
+
+  it("does NOT refetch /api/room/secret on unrelated room updates (no refetch storm) and shows reconnect banner on error", async () => {
+    localStorage.setItem(
+      "insider_session_AB12",
+      JSON.stringify({ playerId: "p2", playerToken: "tok_2" })
+    );
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          playerId: "p2",
+          role: "commoner",
+          word: null,
+          category: null,
+          serverNow: Date.now(),
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      )
+    );
+
+    render(<RoomPage />);
+    const baseRoom = makeRoom({
+      code: "AB12",
+      status: "phase1",
+      masterId: "p1",
+      phase1DurationSec: 300,
+      phaseStartedAt: Date.now() - 10_000,
+      players: makePlayers(4),
+      signals: [],
+    });
+
+    act(() => {
+      snapshotCb?.({
+        exists: () => true,
+        data: () => baseRoom,
+        metadata: { fromCache: false },
+      });
+    });
+
+    await waitFor(() => {
+      const secretCalls = fetchSpy.mock.calls.filter(([url]) =>
+        String(url).includes("/api/room/secret")
+      );
+      expect(secretCalls).toHaveLength(1);
+    });
+
+    // Unrelated room update (new signal stamp, updated timestamp)
+    act(() => {
+      snapshotCb?.({
+        exists: () => true,
+        data: () => ({
+          ...baseRoom,
+          signals: [{ num: 1, answer: "yes", timeStr: "04:50" }],
+          updatedAt: Date.now() + 1000,
+        }),
+        metadata: { fromCache: false },
+      });
+    });
+
+    await waitFor(() => {
+      const secretCalls = fetchSpy.mock.calls.filter(([url]) =>
+        String(url).includes("/api/room/secret")
+      );
+      expect(secretCalls).toHaveLength(1);
+    });
+
+    // Simulate Firestore stream error -> non-blocking reconnect banner appears
+    act(() => {
+      snapshotErrCb?.(new Error("unavailable"));
+    });
+
+    await waitFor(() => {
+      expect(screen.getByRole("status")).toHaveTextContent(/กำลังเชื่อมต่อใหม่/i);
+    });
+  });
+
+  it("shows Host offline recovery banner and sends claim_host with requestId", async () => {
+    const user = userEvent.setup();
+    localStorage.setItem(
+      "insider_session_AB12",
+      JSON.stringify({ playerId: "p2", playerToken: "tok_2" })
+    );
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(JSON.stringify({ ok: true, serverNow: Date.now() }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      })
+    );
+
+    render(<RoomPage />);
+    act(() => {
+      snapshotCb?.({
+        exists: () => true,
+        data: () =>
+          makeRoom({
+            code: "AB12",
+            status: "lobby",
+            hostId: "p1",
+            players: makePlayers(4),
+            lastSeenByPlayerId: {
+              p1: Date.now() - 60_000, // > 45s offline
+              p2: Date.now(),
+            },
+          }),
+        metadata: { fromCache: false },
+      });
+    });
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "รับช่วงเป็น Host" })).toBeInTheDocument();
+    });
+
+    await user.click(screen.getByRole("button", { name: "รับช่วงเป็น Host" }));
+
+    await waitFor(() => {
+      const claimCall = fetchSpy.mock.calls.find(([, init]) => {
+        const body = typeof init?.body === "string" ? init.body : "";
+        return body.includes('"action":"claim_host"');
+      });
+      expect(claimCall).toBeTruthy();
+      const parsed = JSON.parse(String(claimCall?.[1]?.body));
+      expect(typeof parsed.requestId).toBe("string");
+      expect(parsed.requestId.length).toBeGreaterThan(5);
+    });
   });
 });

@@ -62,6 +62,8 @@ interface GameplayTabletopProps {
 
 const RING_CIRC = 2 * Math.PI * 65;
 
+const PHASE_STEPS = ["บทบาท", "ถาม", "จับผิด", "โหวต", "เฉลย"] as const;
+
 function formatMMSS(sec: number): string {
   const s = Math.max(0, Math.ceil(sec));
   const m = String(Math.floor(s / 60)).padStart(2, "0");
@@ -148,9 +150,17 @@ export function GameplayTabletop({
       | "insider_wins";
     key: number;
   } | null>(null);
+  const [phaseStinger, setPhaseStinger] = useState<{
+    kicker: string;
+    title: string;
+    tone: "brass" | "crimson";
+    key: number;
+  } | null>(null);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const tapPeekTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const celebrationTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const phaseStingerTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastStingerStatusRef = useRef<string>(room.status);
   const pendingWordSpeechRef = useRef(false);
 
   // Vote pre-confirm selection
@@ -544,9 +554,105 @@ export function GameplayTabletop({
       ? "bg-crimson/30 border-crimson/75 text-brass-light"
       : "bg-black/45 border-brass/35 text-brass-light";
 
+  const phaseStepIndex = isRoleReveal
+    ? 0
+    : isPhase1
+    ? 1
+    : isPhase2
+    ? 2
+    : isVote
+    ? 3
+    : 4;
+
+  const isInsiderRole = secret?.role === "insider";
+  const hasSelfVoted = room.voteSubmittedIds.includes(currentPlayerId);
+
   const roleReadyIds = room.roleReadyIds ?? [];
   const isSelfRoleReady = roleReadyIds.includes(currentPlayerId);
   const unreadyPlayers = room.players.filter((p) => !roleReadyIds.includes(p.id));
+
+  const roleCue = isRoleReveal
+    ? !hasPeekedRole && !isSelfRoleReady
+      ? "กดค้างเพื่อแอบดู!"
+      : !isSelfRoleReady
+      ? "ดูแล้ว กดพร้อมเลย!"
+      : "รอเพื่อนกดพร้อม..."
+    : isPhase1
+    ? isMaster
+      ? "ตอบ ใช่ / ไม่ใช่ / ไม่รู้"
+      : isInsiderRole
+      ? "เนียนพาไปคำลับ!"
+      : "ถามหาคำ • จับพิรุธ!"
+    : isPhase2
+    ? isMaster
+      ? "ครบเวลาแล้วกดเปิดโหวต"
+      : isInsiderRole
+      ? "เบี่ยงประเด็นให้เนียน!"
+      : "ใครรู้ดีเกินไป?"
+    : isVote
+    ? isMaster
+      ? "รอวงจิ้มผู้ต้องสงสัย"
+      : hasSelfVoted
+      ? "โหวตแล้ว รอเพื่อน..."
+      : "จิ้มคนที่สงสัย!"
+    : isVerdictSealed
+    ? isMaster
+      ? "กดตรวจผู้ถูกโหวต!"
+      : "รอ Master กดตรวจ..."
+    : isVerdictChecked
+    ? isMaster
+      ? "กดเฉลยตัวจริง!"
+      : "รอ Master เฉลยตัวจริง..."
+    : "จบตา! พร้อมเริ่มรอบใหม่";
+
+  const phaseMoodClass = isRoleReveal
+    ? "table-felt--role"
+    : isPhase1
+    ? "table-felt--phase1"
+    : isPhase2
+    ? "table-felt--phase2 phase2-rim"
+    : isVote
+    ? "table-felt--vote phase2-rim"
+    : isVerdict && room.verdict?.winners === "citizens"
+    ? "table-felt--verdict-citizens"
+    : isVerdict && room.verdict?.winners === "insider"
+    ? "table-felt--verdict-insider"
+    : "";
+
+  // Bold non-blocking stamp stinger on key phase transitions (for loud/dim drinking circles)
+  useEffect(() => {
+    const prev = lastStingerStatusRef.current;
+    lastStingerStatusRef.current = room.status;
+    if (prev === room.status) return;
+
+    let next: { kicker: string; title: string; tone: "brass" | "crimson" } | null =
+      null;
+    if (room.status === "phase1" && prev === "roleReveal") {
+      next = { kicker: "เริ่มสืบหาคำลับ", title: "ถามเลย!", tone: "brass" };
+    } else if (room.status === "phase2" && prev === "phase1") {
+      next = { kicker: "ได้คำลับแล้ว!", title: "จับพิรุธ!", tone: "crimson" };
+    } else if (room.status === "vote" && prev === "phase2") {
+      next = { kicker: "หมดเวลาคุย", title: "โหวต!", tone: "crimson" };
+    }
+
+    if (!next) return;
+    setPhaseStinger({ ...next, key: Date.now() });
+    vibrate([45, 35, 60], hapticsEnabled);
+    if (phaseStingerTimerRef.current) {
+      clearTimeout(phaseStingerTimerRef.current);
+    }
+    phaseStingerTimerRef.current = setTimeout(() => {
+      setPhaseStinger(null);
+    }, 1_150);
+  }, [room.status, hapticsEnabled]);
+
+  useEffect(() => {
+    return () => {
+      if (phaseStingerTimerRef.current) {
+        clearTimeout(phaseStingerTimerRef.current);
+      }
+    };
+  }, []);
 
   const readyToVoteIds = room.readyToVoteIds ?? [];
   const isSelfReadyVote = readyToVoteIds.includes(currentPlayerId);
@@ -1260,9 +1366,9 @@ export function GameplayTabletop({
 
   return (
     <div
-      className={`relative w-full h-[100dvh] table-felt text-ivory font-body flex flex-col overflow-hidden transition-shadow duration-300 ${
-        isPhase2 || isVote ? "phase2-rim" : ""
-      } ${timerAlertPulse ? "ring-4 ring-inset ring-crimson animate-pulse" : ""}`}
+      className={`relative w-full h-[100dvh] table-felt text-ivory font-body flex flex-col overflow-hidden transition-[box-shadow,background-image] duration-500 ${phaseMoodClass} ${
+        timerAlertPulse ? "ring-4 ring-inset ring-crimson animate-pulse" : ""
+      }`}
     >
       <div className="relative z-[5] w-full h-full max-w-7xl mx-auto px-3 desk:px-5 pt-safe pb-safe flex flex-col justify-between gap-2 min-h-0">
         {/* ================================================================
@@ -1295,6 +1401,52 @@ export function GameplayTabletop({
             >
               ☰ เมนู
             </button>
+          </div>
+
+          {/* Speakeasy Mobile-First Phase Strip & Punchy 3–5 Word Role Cue */}
+          <div className="flex flex-col gap-0.5 pt-0.5" aria-label="ลำดับช่วงเกมและภารกิจปัจจุบัน">
+            <div className="flex items-center justify-center gap-1.5 sm:gap-2.5 text-[10px] sm:text-[11px] font-heading">
+              {PHASE_STEPS.map((label, idx) => {
+                const isActive = idx === phaseStepIndex;
+                const isPast = idx < phaseStepIndex;
+                return (
+                  <div key={label} className="flex items-center gap-1.5 sm:gap-2.5">
+                    <span
+                      className={
+                        isActive
+                          ? `font-bold px-1 pb-0.5 border-b-2 ${
+                              isPhase2 || isVote
+                                ? "text-ivory border-crimson"
+                                : "text-brass-light border-brass"
+                            }`
+                          : isPast
+                          ? "text-ivory/35 line-through decoration-brass/40"
+                          : "text-ivory/25"
+                      }
+                    >
+                      {label}
+                    </span>
+                    {idx < PHASE_STEPS.length - 1 && (
+                      <span
+                        aria-hidden="true"
+                        className={
+                          isPast ? "text-brass/45 text-[9px]" : "text-ivory/15 text-[9px]"
+                        }
+                      >
+                        ▸
+                      </span>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+            <p
+              className={`phase-cue-text text-center font-heading font-bold text-xs sm:text-sm leading-tight ${
+                isPhase2 || isVote ? "text-red-200" : "text-brass-light"
+              }`}
+            >
+              {roleCue}
+            </p>
           </div>
 
           {error && (
@@ -3704,6 +3856,29 @@ export function GameplayTabletop({
             <span className="font-mono text-[10px] opacity-55">
               แตะเพื่อปิด
             </span>
+          </div>
+        </div>
+      )}
+
+      {phaseStinger && !celebrationSplash && (
+        <div
+          key={phaseStinger.key}
+          aria-hidden="true"
+          className="fixed inset-0 z-[72] flex items-center justify-center pointer-events-none px-6"
+        >
+          <div
+            className={`phase-stinger-stamp px-7 py-4 border-2 text-center shadow-2xl ${
+              phaseStinger.tone === "crimson"
+                ? "bg-[#2A070B]/95 border-crimson text-ivory"
+                : "bg-[#22120B]/95 border-brass text-brass-light"
+            }`}
+          >
+            <div className="font-mono text-[10px] tracking-[0.22em] uppercase opacity-80">
+              {phaseStinger.kicker}
+            </div>
+            <div className="font-heading text-3xl sm:text-4xl font-bold tracking-tight mt-0.5">
+              {phaseStinger.title}
+            </div>
           </div>
         </div>
       )}

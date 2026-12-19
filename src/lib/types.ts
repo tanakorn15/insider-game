@@ -143,8 +143,10 @@ export interface PublicRoomState {
   scoreboard?: Scoreboard;
   usedWords: string[];
   kickVote?: KickVoteState | null;
+  lastSeenByPlayerId?: Record<string, number>;
   systemNotice?: string | null;
   systemNoticeAt?: number;
+  expiresAt?: unknown;
   updatedAt: number;
 }
 
@@ -156,6 +158,8 @@ export interface SecretRoomState {
   playerTokens: Record<string, string>;
   votes: Record<string, string>;
   pendingVerdict?: PendingVerdictSecret | null;
+  recentRequestIds?: string[];
+  expiresAt?: unknown;
 }
 
 export interface SecretRevealResponse {

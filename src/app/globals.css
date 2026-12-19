@@ -1292,6 +1292,85 @@ body {
   box-shadow: inset 0 0 0 3px rgba(217, 43, 58, 0.8);
 }
 
+/* ==================== SPEAKEASY PHASE ATMOSPHERE & STINGER ==================== */
+.table-felt--role {
+  background-image:
+    radial-gradient(rgba(242, 203, 120, 0.03) 1px, transparent 0),
+    radial-gradient(ellipse 66% 58% at 50% 62%, #3A161D 0%, #1C080C 58%, #0C0305 100%);
+  box-shadow: inset 0 0 90px rgba(0, 0, 0, 0.65);
+}
+
+.table-felt--phase1 {
+  background-image:
+    radial-gradient(rgba(242, 203, 120, 0.05) 1px, transparent 0),
+    radial-gradient(ellipse 84% 72% at 50% 36%, #451B1E 0%, #240D10 56%, #110507 100%);
+  box-shadow: inset 0 0 0 1px rgba(217, 164, 65, 0.28);
+}
+
+.table-felt--phase2 {
+  background-image:
+    radial-gradient(rgba(217, 43, 58, 0.055) 1px, transparent 0),
+    radial-gradient(ellipse 78% 68% at 50% 38%, #4A1419 0%, #21080B 56%, #0D0304 100%);
+  box-shadow:
+    inset 0 0 0 3px rgba(217, 43, 58, 0.82),
+    inset 0 0 70px rgba(217, 43, 58, 0.2);
+}
+
+.table-felt--vote {
+  background-image:
+    radial-gradient(rgba(217, 43, 58, 0.07) 1px, transparent 0),
+    radial-gradient(ellipse 70% 62% at 50% 42%, #541219 0%, #220609 55%, #0A0203 100%);
+  box-shadow:
+    inset 0 0 0 4px rgba(217, 43, 58, 0.92),
+    inset 0 0 95px rgba(217, 43, 58, 0.3);
+}
+
+.table-felt--verdict-citizens {
+  background-image:
+    radial-gradient(rgba(242, 203, 120, 0.07) 1px, transparent 0),
+    radial-gradient(ellipse 88% 76% at 50% 40%, #3E2A16 0%, #1F120D 56%, #0E0605 100%);
+  box-shadow:
+    inset 0 0 0 2.5px rgba(217, 164, 65, 0.7),
+    inset 0 0 80px rgba(217, 164, 65, 0.16);
+}
+
+.table-felt--verdict-insider {
+  background-image:
+    radial-gradient(rgba(217, 43, 58, 0.08) 1px, transparent 0),
+    radial-gradient(ellipse 84% 72% at 50% 40%, #561018 0%, #24060A 56%, #0B0203 100%);
+  box-shadow:
+    inset 0 0 0 3px rgba(217, 43, 58, 0.9),
+    inset 0 0 90px rgba(217, 43, 58, 0.25);
+}
+
+@keyframes phaseStingerFlash {
+  0% {
+    opacity: 0;
+    transform: scale(1.18) rotate(-2deg);
+  }
+  16% {
+    opacity: 1;
+    transform: scale(1) rotate(-1deg);
+  }
+  76% {
+    opacity: 1;
+    transform: scale(1) rotate(-1deg);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0.95) rotate(-1deg);
+  }
+}
+
+.phase-stinger-stamp {
+  animation: phaseStingerFlash 1.15s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.phase-cue-text {
+  letter-spacing: 0.01em;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.6);
+}
+
 .pt-safe {
   padding-top: max(8px, env(safe-area-inset-top));
 }

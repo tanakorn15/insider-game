@@ -4,6 +4,8 @@ import { generateId, generateSecretToken } from "@/lib/gameEngine";
 import { isDuplicatePlayerName, sanitizePlayerName } from "@/lib/roomRules";
 import type { PublicRoomState, SecretRoomState } from "@/lib/types";
 
+export const preferredRegion = "sin1";
+
 export async function POST(req: Request) {
   try {
     const body = await req.json();
