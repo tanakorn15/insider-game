@@ -1125,8 +1125,8 @@ export function GameplayTabletop({
                     <h2 className="ib-cue-h2">ชี้ตัว INSIDER</h2>
                     <p className="ib-cue-sub">
                       {hasSelfVoted
-                        ? `โหวตแล้ว • รอ ${pendingVoters.map((p) => p.name).join(", ") || "..."}`
-                        : "ปิดลับจนกว่าทุกคนจะกดยืนยัน (เสมอ → Insider ชนะ)"}
+                        ? `ลงคะแนน ${room.voteSubmittedIds.length}/${room.players.length} • รอ ${pendingVoters.map((p) => p.name).join(", ") || "..."}`
+                        : `ลงคะแนน ${room.voteSubmittedIds.length}/${room.players.length} • ปิดลับจนกว่าทุกคนจะโหวต (เสมอ → Insider ชนะ)`}
                     </p>
                   </div>
 
@@ -1162,13 +1162,9 @@ export function GameplayTabletop({
               </main>
 
               <footer className="ib-dock">
-                {isMaster ? (
-                  <button type="button" disabled className="ib-primary-btn">
-                    รอผู้เล่นลงคะแนน ({room.voteSubmittedIds.length}/{room.players.length})
-                  </button>
-                ) : hasSelfVoted ? (
+                {hasSelfVoted ? (
                   <button type="button" disabled className="ib-primary-btn ib-primary-btn--bone">
-                    ✓ ส่งโหวตแล้ว — รอเพื่อน
+                    ✓ ส่งโหวตแล้ว ({room.voteSubmittedIds.length}/{room.players.length}) — รอเพื่อน
                   </button>
                 ) : (
                   <button
@@ -1184,7 +1180,7 @@ export function GameplayTabletop({
                   >
                     {selectedVoteTarget
                       ? `ยืนยันโหวต ${selectedVoteTarget.name}`
-                      : "เลือกผู้ต้องสงสัย 1 คน"}
+                      : `เลือกผู้ต้องสงสัย 1 คน (${room.voteSubmittedIds.length}/${room.players.length})`}
                   </button>
                 )}
               </footer>

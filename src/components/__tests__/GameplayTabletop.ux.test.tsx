@@ -378,6 +378,36 @@ describe("GameplayTabletop UX/UI — Insider Black 1:1 Flow Across All Phases", 
       expect(onAction).toHaveBeenCalledWith("cast_vote", { targetId: "p3" });
     });
 
+    it("allows Master to cast a vote during vote phase so voting does not stall at (N-1)/N", async () => {
+      const user = userEvent.setup();
+      const onAction = vi.fn();
+      const room = makeRoom({
+        status: "vote",
+        players: makePlayers(4),
+        masterId: "p1",
+        voteSubmittedIds: ["p2", "p3", "p4"],
+      });
+
+      render(
+        <GameplayTabletop
+          {...baseProps}
+          room={room}
+          currentPlayerId="p1"
+          isMaster={true}
+          remainingSec={40}
+          onAction={onAction}
+        />
+      );
+
+      expect(screen.getByText(/ลงคะแนน 3\/4/i)).toBeInTheDocument();
+      // Master cannot vote self
+      expect(screen.queryByRole("button", { name: /มายด์/i })).toBeNull();
+      // Master can vote and complete the tally
+      await user.click(screen.getByRole("button", { name: /ก้อง/i }));
+      await user.click(screen.getByRole("button", { name: /ยืนยันโหวต ก้อง/i }));
+      expect(onAction).toHaveBeenCalledWith("cast_vote", { targetId: "p3" });
+    });
+
     it("Step 1 (verdictSealed): shows most voted & grouped votes and lets Master advance", async () => {
       const user = userEvent.setup();
       const onAction = vi.fn();
