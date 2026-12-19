@@ -133,6 +133,9 @@ export function GameplayTabletop({
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const tapPeekTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const celebrationTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const peekHoldStartedAtRef = useRef<number | null>(null);
+  const wasTapOpenOnDownRef = useRef(false);
+  const suppressNextClickRef = useRef(false);
   const prevStatusRef = useRef<string>(room.status);
   const prevWordVersionRef = useRef<number>(room.wordVersion ?? 1);
 
@@ -425,20 +428,46 @@ export function GameplayTabletop({
     };
   }, []);
 
+  function clearTapPeekTimer() {
+    if (tapPeekTimerRef.current) {
+      clearTimeout(tapPeekTimerRef.current);
+      tapPeekTimerRef.current = null;
+    }
+  }
+
   function startHoldPeek() {
     if (isRoleLoading) {
       showToast("กำลังโหลดบทบาทของคุณ กรุณารอสักครู่...");
       return;
     }
+    peekHoldStartedAtRef.current = Date.now();
+    wasTapOpenOnDownRef.current = tapPeekMode;
+    suppressNextClickRef.current = false;
     unlockAudio();
-    playTactileSound("peek", soundEnabled);
-    vibrate(12, hapticsEnabled);
+    if (!tapPeekMode) {
+      playTactileSound("peek", soundEnabled);
+      vibrate(12, hapticsEnabled);
+    }
     setHoldingPeek(true);
     setHasPeekedRole(true);
     setInsiderSkipAlert(false);
   }
 
   function endHoldPeek() {
+    const startedAt = peekHoldStartedAtRef.current;
+    peekHoldStartedAtRef.current = null;
+    setHoldingPeek(false);
+    // If the user genuinely held (>= 250ms), hide immediately on release
+    // and ignore the trailing synthetic `click` event so it won't stick open.
+    if (startedAt !== null && Date.now() - startedAt >= 250) {
+      suppressNextClickRef.current = true;
+      clearTapPeekTimer();
+      setTapPeekMode(false);
+    }
+  }
+
+  function cancelHoldPeek() {
+    peekHoldStartedAtRef.current = null;
     setHoldingPeek(false);
   }
 
@@ -447,13 +476,25 @@ export function GameplayTabletop({
       showToast("กำลังโหลดบทบาทของคุณ กรุณารอสักครู่...");
       return;
     }
+    if (suppressNextClickRef.current) {
+      suppressNextClickRef.current = false;
+      return;
+    }
+    // If card was already open via Tap-to-Peek, clicking again closes it immediately.
+    if (wasTapOpenOnDownRef.current || tapPeekMode) {
+      wasTapOpenOnDownRef.current = false;
+      clearTapPeekTimer();
+      setTapPeekMode(false);
+      setHoldingPeek(false);
+      return;
+    }
     unlockAudio();
     playTactileSound("peek", soundEnabled);
     vibrate(12, hapticsEnabled);
     setTapPeekMode(true);
     setHasPeekedRole(true);
     setInsiderSkipAlert(false);
-    if (tapPeekTimerRef.current) clearTimeout(tapPeekTimerRef.current);
+    clearTapPeekTimer();
     tapPeekTimerRef.current = setTimeout(() => setTapPeekMode(false), 3_000);
   }
 
@@ -737,11 +778,9 @@ export function GameplayTabletop({
                     className={`ib-role-card max-w-md ${isCardOpen ? "open" : ""}`}
                     onPointerDown={startHoldPeek}
                     onPointerUp={endHoldPeek}
-                    onPointerCancel={endHoldPeek}
+                    onPointerCancel={cancelHoldPeek}
                     onPointerLeave={endHoldPeek}
-                    onClick={() => {
-                      if (!holdingPeek) triggerTapPeek();
-                    }}
+                    onClick={triggerTapPeek}
                     aria-label={
                       isRoleLoading
                         ? "กำลังโหลดบทบาทของคุณ"
@@ -872,11 +911,9 @@ export function GameplayTabletop({
                     data-hold-peek="true"
                     onPointerDown={startHoldPeek}
                     onPointerUp={endHoldPeek}
-                    onPointerCancel={endHoldPeek}
+                    onPointerCancel={cancelHoldPeek}
                     onPointerLeave={endHoldPeek}
-                    onClick={() => {
-                      if (!holdingPeek) triggerTapPeek();
-                    }}
+                    onClick={triggerTapPeek}
                     aria-label={
                       isCardOpen
                         ? "คำลับเปิดอยู่"

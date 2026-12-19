@@ -144,7 +144,10 @@ describe("LobbyTabletop UX/UI — Circle Gathering, QR Share & Host Controls", (
     expect(onAction).toHaveBeenCalledWith("transfer_host", { targetId: "p2" });
 
     await user.click(screen.getByRole("button", { name: /แฟ้มดำ/i }));
-    expect(onAction).toHaveBeenCalledWith("set_deck", { deck: "black" });
+    expect(onAction).toHaveBeenCalledWith("set_deck", {
+      deck: "all",
+      decks: ["everyday", "thai", "places"],
+    });
 
     await user.click(screen.getByRole("button", { name: "07:00" }));
     expect(onAction).toHaveBeenCalledWith("set_settings", { phase1DurationSec: 420 });

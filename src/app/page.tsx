@@ -8,26 +8,30 @@ import {
   type KeyboardEvent,
 } from "react";
 import { useRouter } from "next/navigation";
-import { WORD_BANK } from "@/data/words";
+import {
+  SPECIFIC_DECK_IDS,
+  WORD_BANK,
+  deriveLegacyDeckId,
+  formatDeckSummary,
+  getWordCountForDecks,
+} from "@/data/words";
 import { EyeKeyholeIcon } from "@/components/InsiderIcons";
 import { RulesModal } from "@/components/RulesModal";
 import { fetchWithTimeout, isAbortError } from "@/lib/http";
 import { sanitizePlayerName } from "@/lib/roomRules";
 import { playTactileSound } from "@/lib/sound";
-import type { DeckId } from "@/lib/types";
+import type { SpecificDeckId } from "@/lib/types";
 
 type HomeTab = "create" | "join";
 
-const DECK_OPTIONS: { id: DeckId; name: string }[] = [
-  { id: "all", name: "รวมทุกหมวด (แนะนำ)" },
+const DECK_OPTIONS: { id: SpecificDeckId; name: string }[] = [
   { id: "everyday", name: "ข้าวของในชีวิต" },
   { id: "thai", name: "วัฒนธรรมไทย & ป๊อป" },
   { id: "places", name: "สถานที่ & ปรากฏการณ์" },
   { id: "black", name: "แฟ้มดำ (ระดับยาก)" },
 ];
 
-function getDeckCount(deckId: DeckId): number {
-  if (deckId === "all") return WORD_BANK.length;
+function getDeckCount(deckId: SpecificDeckId): number {
   return WORD_BANK.filter((entry) => entry.deck === deckId).length;
 }
 
@@ -43,7 +47,20 @@ export default function HomePage() {
   const [nicknameError, setNicknameError] = useState("");
 
   const [activeTab, setActiveTab] = useState<HomeTab>("create");
-  const [selectedDeck, setSelectedDeck] = useState<DeckId>("all");
+  const [selectedDecks, setSelectedDecks] = useState<SpecificDeckId[]>([
+    ...SPECIFIC_DECK_IDS,
+  ]);
+
+  function toggleDeck(deckId: SpecificDeckId) {
+    setSelectedDecks((prev) => {
+      if (prev.includes(deckId)) {
+        if (prev.length === 1) return prev; // Keep at least 1 deck selected
+        return prev.filter((id) => id !== deckId);
+      }
+      return [...prev, deckId];
+    });
+    playTactileSound("card", soundEnabled);
+  }
 
   const [codeChars, setCodeChars] = useState<string[]>(["", "", "", ""]);
   const [codeError, setCodeError] = useState("");
@@ -168,7 +185,11 @@ export default function HomePage() {
       const res = await fetchWithTimeout("/api/room/create", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ playerName: cleanName, deck: selectedDeck }),
+        body: JSON.stringify({
+          playerName: cleanName,
+          deck: deriveLegacyDeckId(selectedDecks),
+          decks: selectedDecks,
+        }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "สร้างห้องไม่สำเร็จ");
@@ -410,27 +431,55 @@ export default function HomePage() {
                 </div>
               ) : (
                 <div className="border-t border-ivory/15 pt-3">
-                  <label
-                    htmlFor="homeDeckSelect"
-                    className="ib-card-kicker block mb-1.5"
+                  <div className="flex items-center justify-between gap-2 mb-1.5">
+                    <span className="ib-card-kicker">
+                      สำรับคำศัพท์ ({getWordCountForDecks(selectedDecks)} คำ)
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedDecks([...SPECIFIC_DECK_IDS]);
+                        playTactileSound("card", soundEnabled);
+                      }}
+                      className={`font-mono text-[10px] px-2 py-0.5 border transition ${
+                        selectedDecks.length === SPECIFIC_DECK_IDS.length
+                          ? "border-crimson bg-crimson text-white"
+                          : "border-ivory/25 text-ivory/75 hover:border-crimson"
+                      }`}
+                    >
+                      เลือกทั้งหมด
+                    </button>
+                  </div>
+                  <div
+                    className="grid grid-cols-2 gap-1.5"
+                    role="group"
+                    aria-label="เลือกหมวดคำศัพท์"
                   >
-                    สำรับคำศัพท์ (เปลี่ยนได้ในห้องรอ)
-                  </label>
-                  <select
-                    id="homeDeckSelect"
-                    className="ib-input cursor-pointer"
-                    value={selectedDeck}
-                    onChange={(e) => {
-                      setSelectedDeck(e.target.value as DeckId);
-                      playTactileSound("card", soundEnabled);
-                    }}
-                  >
-                    {DECK_OPTIONS.map((opt) => (
-                      <option key={opt.id} value={opt.id}>
-                        {opt.name} — {getDeckCount(opt.id)} คำ
-                      </option>
-                    ))}
-                  </select>
+                    {DECK_OPTIONS.map((opt) => {
+                      const active = selectedDecks.includes(opt.id);
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() => toggleDeck(opt.id)}
+                          className={`px-2.5 py-2 text-left border text-xs font-heading font-bold transition ${
+                            active
+                              ? "bg-crimson border-crimson text-white"
+                              : "bg-black border-ivory/15 text-ivory/75 hover:border-crimson/60"
+                          }`}
+                        >
+                          <span className="block truncate">{opt.name}</span>
+                          <span className="block font-mono text-[10px] font-normal opacity-80">
+                            {getDeckCount(opt.id)} คำ
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <p className="font-mono text-[10px] text-ivory/55 mt-1.5">
+                    ที่เลือก: {formatDeckSummary("all", selectedDecks)}
+                  </p>
                 </div>
               )}
 

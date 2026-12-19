@@ -1,4 +1,11 @@
-import type { DeckId, WordEntry } from "@/lib/types";
+import type { DeckId, SpecificDeckId, WordEntry } from "@/lib/types";
+
+export const SPECIFIC_DECK_IDS: SpecificDeckId[] = [
+  "everyday",
+  "thai",
+  "places",
+  "black",
+];
 
 export const DECK_LABELS: Record<DeckId, { name: string; desc: string }> = {
   all: { name: "รวมทุกหมวด", desc: "ผสมคำศัพท์ทุกแนว (แนะนำ)" },
@@ -178,9 +185,69 @@ export const WORD_BANK: WordEntry[] = [
   { word: "คนแปลกหน้า", deck: "black", category: "แฟ้มดำ" },
 ];
 
-export function pickRandomWord(deck: DeckId, usedWords: string[]): WordEntry {
+export function normalizeDecks(
+  deck?: DeckId | null,
+  decks?: unknown
+): SpecificDeckId[] {
+  if (Array.isArray(decks)) {
+    const valid = Array.from(
+      new Set(
+        decks.filter(
+          (id): id is SpecificDeckId =>
+            typeof id === "string" &&
+            (SPECIFIC_DECK_IDS as string[]).includes(id)
+        )
+      )
+    );
+    if (valid.length > 0) return valid;
+  }
+  if (deck && deck !== "all" && (SPECIFIC_DECK_IDS as string[]).includes(deck)) {
+    return [deck];
+  }
+  return [...SPECIFIC_DECK_IDS];
+}
+
+export function deriveLegacyDeckId(decks: SpecificDeckId[]): DeckId {
+  return decks.length === 1 ? decks[0] : "all";
+}
+
+export function getWordCountForDecks(decks: SpecificDeckId[]): number {
+  const set = new Set(decks);
+  return WORD_BANK.filter((w) => set.has(w.deck)).length;
+}
+
+export function formatDeckSummary(
+  deck: DeckId,
+  decks?: SpecificDeckId[]
+): string {
+  const resolved = normalizeDecks(deck, decks);
+  if (resolved.length === SPECIFIC_DECK_IDS.length) {
+    return DECK_LABELS.all.name;
+  }
+  if (resolved.length === 1) {
+    return DECK_LABELS[resolved[0]].name;
+  }
+  const shortNames: Record<SpecificDeckId, string> = {
+    everyday: "ข้าวของ",
+    thai: "ไทย & ป๊อป",
+    places: "สถานที่",
+    black: "แฟ้มดำ",
+  };
+  return resolved.map((id) => shortNames[id]).join(" + ");
+}
+
+export function pickRandomWord(
+  deckOrDecks: DeckId | SpecificDeckId[],
+  usedWords: string[]
+): WordEntry {
+  const selectedDecks = Array.isArray(deckOrDecks)
+    ? normalizeDecks("all", deckOrDecks)
+    : normalizeDecks(deckOrDecks);
+  const deckSet = new Set(selectedDecks);
   const pool =
-    deck === "all" ? WORD_BANK : WORD_BANK.filter((w) => w.deck === deck);
+    selectedDecks.length === SPECIFIC_DECK_IDS.length
+      ? WORD_BANK
+      : WORD_BANK.filter((w) => deckSet.has(w.deck));
   const unused = pool.filter((w) => !usedWords.includes(w.word));
   const candidates = unused.length > 0 ? unused : pool;
   return candidates[Math.floor(Math.random() * candidates.length)];

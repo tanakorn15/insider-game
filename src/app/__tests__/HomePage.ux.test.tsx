@@ -112,9 +112,9 @@ describe("HomePage UX/UI — Insider Black Onboarding, Create & Join Flow", () =
     expect(pushMock).toHaveBeenCalledWith("/room/ZX45");
   });
 
-  it("submits create room with trimmed nickname & selected deck, saves session, and navigates", async () => {
+  it("submits create room with trimmed nickname & multiple selected decks, saves session, and navigates", async () => {
     const user = userEvent.setup();
-    vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
       new Response(
         JSON.stringify({
           roomCode: "Q7M2",
@@ -127,12 +127,19 @@ describe("HomePage UX/UI — Insider Black Onboarding, Create & Join Flow", () =
 
     render(<HomePage />);
     await user.type(screen.getByLabelText(/ชื่อเล่นของคุณในวง/i), "  ต้น  ");
-    await user.selectOptions(screen.getByLabelText(/สำรับคำศัพท์/i), "black");
+    // Uncheck 2 decks so "thai" + "black" remain selected
+    await user.click(screen.getByRole("button", { name: /ข้าวของในชีวิต/i }));
+    await user.click(screen.getByRole("button", { name: /สถานที่ & ปรากฏการณ์/i }));
+    expect(screen.getByText(/ไทย & ป๊อป \+ แฟ้มดำ/i)).toBeInTheDocument();
+
     await user.click(screen.getByRole("button", { name: /สร้างโต๊ะเล่นเลย/i }));
 
     await waitFor(() => {
       expect(pushMock).toHaveBeenCalledWith("/room/Q7M2");
     });
+    const sentBody = JSON.parse(String(fetchSpy.mock.calls[0]?.[1]?.body));
+    expect(sentBody.decks).toEqual(["thai", "black"]);
+    expect(sentBody.deck).toBe("all");
     expect(localStorage.getItem("insider_player_name")).toBe("ต้น");
     expect(localStorage.getItem("insider_last_room")).toBe("Q7M2");
     expect(localStorage.getItem("insider_session_Q7M2")).toContain("tok_123");

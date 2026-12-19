@@ -263,6 +263,27 @@ describe("GameplayTabletop UX/UI — Insider Black 1:1 Flow Across All Phases", 
       });
       expect(screen.queryByText("หมูกระทะ")).toBeNull();
 
+      // PC click-to-open and click-again-to-close (including pointerDown/Up before click)
+      fireEvent.pointerDown(card);
+      fireEvent.pointerUp(card);
+      fireEvent.click(card);
+      expect(screen.getByText("หมูกระทะ")).toBeInTheDocument();
+
+      fireEvent.pointerDown(card);
+      fireEvent.pointerUp(card);
+      fireEvent.click(card);
+      expect(screen.queryByText("หมูกระทะ")).toBeNull();
+
+      // Long hold (>=250ms) + release + trailing click must close immediately
+      fireEvent.pointerDown(card);
+      expect(screen.getByText("หมูกระทะ")).toBeInTheDocument();
+      act(() => {
+        vi.advanceTimersByTime(400);
+      });
+      fireEvent.pointerUp(card);
+      fireEvent.click(card);
+      expect(screen.queryByText("หมูกระทะ")).toBeNull();
+
       // visibilitychange auto-hide
       fireEvent.click(card);
       expect(screen.getByText("หมูกระทะ")).toBeInTheDocument();

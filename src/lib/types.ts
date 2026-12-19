@@ -1,5 +1,7 @@
 export type DeckId = "all" | "everyday" | "thai" | "places" | "black";
 
+export type SpecificDeckId = Exclude<DeckId, "all">;
+
 export type MasterMode = "random" | "rotate";
 
 export type Phase2Mode = "fixed" | "elapsed";
@@ -108,6 +110,7 @@ export interface PublicRoomState {
   status: GameStatus;
   hostId: string;
   deck: DeckId;
+  decks?: SpecificDeckId[];
   caseNumber: number;
   masterRotationIndex: number;
   masterMode?: MasterMode;

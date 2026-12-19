@@ -1,6 +1,11 @@
 import { NextResponse } from "next/server";
 import { Timestamp } from "firebase-admin/firestore";
-import { pickRandomWord } from "@/data/words";
+import {
+  SPECIFIC_DECK_IDS,
+  deriveLegacyDeckId,
+  normalizeDecks,
+  pickRandomWord,
+} from "@/data/words";
 import { getAdminDb } from "@/lib/firebaseAdmin";
 import {
   PHASE1_DURATION_SEC,
@@ -69,7 +74,10 @@ function buildRoundStartData(
     nextRotation,
     masterMode
   );
-  const picked = pickRandomWord(room.deck, room.usedWords);
+  const picked = pickRandomWord(
+    room.decks?.length ? room.decks : room.deck,
+    room.usedWords
+  );
   const nextUsed = [...room.usedWords, picked.word].slice(-80);
   const nextCase =
     room.status === "lobby" ? room.caseNumber : room.caseNumber + 1;
@@ -871,12 +879,31 @@ export async function POST(req: Request) {
               payload: { error: "เฉพาะ Host ใน Lobby เท่านั้น" },
             };
           }
+          if (Array.isArray(body?.decks)) {
+            const nextDecks = normalizeDecks(null, body.decks);
+            const hasValid = body.decks.some(
+              (id: unknown) =>
+                typeof id === "string" &&
+                (SPECIFIC_DECK_IDS as string[]).includes(id)
+            );
+            if (!hasValid) {
+              return { status: 400, payload: { error: "กรุณาเลือกอย่างน้อย 1 หมวดคำศัพท์" } };
+            }
+            tx.update(roomRef, {
+              deck: deriveLegacyDeckId(nextDecks),
+              decks: nextDecks,
+              ...expiredKickClear,
+              updatedAt: now,
+            });
+            return { status: 200, payload: { ok: true } };
+          }
           const deck = body?.deck as DeckId;
           if (!["all", "everyday", "thai", "places", "black"].includes(deck)) {
             return { status: 400, payload: { error: "หมวดหมู่ไม่ถูกต้อง" } };
           }
           tx.update(roomRef, {
             deck,
+            decks: normalizeDecks(deck),
             ...expiredKickClear,
             updatedAt: now,
           });
@@ -1033,7 +1060,10 @@ export async function POST(req: Request) {
               payload: { error: "ใช้สิทธิ์เปลี่ยนคำลับ 1 ครั้งไปแล้ว" },
             };
           }
-          const picked = pickRandomWord(room.deck, room.usedWords);
+          const picked = pickRandomWord(
+    room.decks?.length ? room.decks : room.deck,
+    room.usedWords
+  );
           const nextUsed = [...room.usedWords, picked.word].slice(-80);
 
           tx.update(roomRef, {

@@ -2,7 +2,14 @@
 
 import { useEffect, useRef, useState } from "react";
 import QRCode from "qrcode";
-import { WORD_BANK } from "@/data/words";
+import {
+  SPECIFIC_DECK_IDS,
+  WORD_BANK,
+  deriveLegacyDeckId,
+  formatDeckSummary,
+  getWordCountForDecks,
+  normalizeDecks,
+} from "@/data/words";
 import { EyeKeyholeIcon } from "@/components/InsiderIcons";
 import { LandscapeGuard } from "@/components/LandscapeGuard";
 import { RulesModal } from "@/components/RulesModal";
@@ -21,10 +28,10 @@ import {
   type ThaiVoiceStatus,
 } from "@/lib/sound";
 import type {
-  DeckId,
   MasterMode,
   Phase2Mode,
   PublicRoomState,
+  SpecificDeckId,
 } from "@/lib/types";
 
 interface LobbyTabletopProps {
@@ -48,16 +55,14 @@ interface LobbyTabletopProps {
   onLeaveLobby: () => void;
 }
 
-const LOBBY_DECKS: { id: DeckId; name: string; desc: string }[] = [
-  { id: "all", name: "รวมทุกหมวด", desc: "ผสมคำศัพท์ครบทุกแนว" },
+const LOBBY_DECKS: { id: SpecificDeckId; name: string; desc: string }[] = [
   { id: "everyday", name: "ข้าวของในชีวิต", desc: "สิ่งของจับต้องได้" },
   { id: "thai", name: "วัฒนธรรมไทย & ป๊อป", desc: "ของกิน วิถีชีวิตไทย" },
   { id: "places", name: "สถานที่ & ปรากฏการณ์", desc: "เมือง เวลา เหตุการณ์" },
   { id: "black", name: "แฟ้มดำ (ระดับยาก)", desc: "นามธรรมล้ำลึก" },
 ];
 
-function getDeckCount(deckId: DeckId): number {
-  if (deckId === "all") return WORD_BANK.length;
+function getDeckCount(deckId: SpecificDeckId): number {
   return WORD_BANK.filter((w) => w.deck === deckId).length;
 }
 
@@ -149,8 +154,24 @@ export function LobbyTabletop({
   const isReady = playerCount >= 4;
   const slots = Array.from({ length: 8 }, (_, idx) => room.players[idx] ?? null);
 
-  const selectedDeckMeta =
-    LOBBY_DECKS.find((d) => d.id === room.deck) ?? LOBBY_DECKS[0];
+  const activeDecks = normalizeDecks(room.deck, room.decks);
+  const deckSummaryLabel = formatDeckSummary(room.deck, room.decks);
+  const activeWordTotal = getWordCountForDecks(activeDecks);
+  const allDecksSelected = activeDecks.length === SPECIFIC_DECK_IDS.length;
+
+  function toggleLobbyDeck(deckId: SpecificDeckId) {
+    if (!isHost || busyAction) return;
+    const isSelected = activeDecks.includes(deckId);
+    if (isSelected && activeDecks.length === 1) return; // Must keep >= 1 deck
+    const nextDecks = isSelected
+      ? activeDecks.filter((id) => id !== deckId)
+      : [...activeDecks, deckId];
+    playTactileSound("card", soundEnabled);
+    onAction("set_deck", {
+      deck: deriveLegacyDeckId(nextDecks),
+      decks: nextDecks,
+    });
+  }
   const timerSec = room.phase1DurationSec || 300;
   const phase2Mode: Phase2Mode = room.phase2Mode ?? "fixed";
   const phase2ConfigSec = room.phase2ConfigSec ?? 180;
@@ -446,7 +467,7 @@ export function LobbyTabletop({
 
               {/* Clean 1-line Room Config Summary */}
               <div className="text-center font-mono text-[10.5px] tracking-[0.14em] text-ivory/60">
-                {selectedDeckMeta.name} • ถาม {Math.round(timerSec / 60)}:00 • จับผิด{" "}
+                {deckSummaryLabel} ({activeWordTotal} คำ) • ถาม {Math.round(timerSec / 60)}:00 • จับผิด{" "}
                 {phase2Mode === "elapsed" ? "เท่าเวลาทาย" : `${Math.round(phase2ConfigSec / 60)}:00`}{" "}
                 • โหวต {voteDurationSec}S
               </div>
@@ -557,39 +578,62 @@ export function LobbyTabletop({
               </button>
             </div>
 
-            {/* Deck Selection */}
+            {/* Multi-select Deck Selection */}
             <div>
               <div className="flex items-center justify-between mb-1.5">
-                <span className="ib-card-kicker">หมวดคำศัพท์</span>
-                {!isHost && (
+                <span className="ib-card-kicker">
+                  หมวดคำศัพท์ ({activeWordTotal} คำ • เลือกได้หลายหมวด)
+                </span>
+                {!isHost ? (
                   <span className="font-mono text-[10px] text-ivory/50">
                     HOST เป็นผู้เลือก
                   </span>
-                )}
-              </div>
-              <div className="grid grid-cols-1 gap-1.5">
-                {LOBBY_DECKS.map((d) => (
+                ) : (
                   <button
-                    key={d.id}
                     type="button"
-                    disabled={!isHost || busyAction}
+                    disabled={busyAction}
                     onClick={() => {
                       playTactileSound("card", soundEnabled);
-                      onAction("set_deck", { deck: d.id });
+                      onAction("set_deck", {
+                        deck: "all",
+                        decks: [...SPECIFIC_DECK_IDS],
+                      });
                     }}
-                    className={`px-3 py-2 text-left border flex items-center justify-between text-xs font-heading font-bold transition disabled:opacity-50 ${
-                      room.deck === d.id
-                        ? "bg-crimson border-crimson text-white"
-                        : "bg-black border-ivory/15 text-ivory hover:border-crimson/60"
+                    className={`font-mono text-[10px] px-2 py-0.5 border transition disabled:opacity-50 ${
+                      allDecksSelected
+                        ? "border-crimson bg-crimson text-white"
+                        : "border-ivory/25 text-ivory/75 hover:border-crimson"
                     }`}
                   >
-                    <span>
-                      {d.name}{" "}
-                      <span className="font-normal opacity-75">({getDeckCount(d.id)})</span>
-                    </span>
-                    <span className="font-mono text-[10px] opacity-80">{d.desc}</span>
+                    เลือกทั้งหมด
                   </button>
-                ))}
+                )}
+              </div>
+              <div className="grid grid-cols-1 gap-1.5" role="group" aria-label="เลือกหมวดคำศัพท์">
+                {LOBBY_DECKS.map((d) => {
+                  const selected = activeDecks.includes(d.id);
+                  return (
+                    <button
+                      key={d.id}
+                      type="button"
+                      aria-pressed={selected}
+                      disabled={!isHost || busyAction}
+                      onClick={() => toggleLobbyDeck(d.id)}
+                      className={`px-3 py-2 text-left border flex items-center justify-between text-xs font-heading font-bold transition disabled:opacity-50 ${
+                        selected
+                          ? "bg-crimson border-crimson text-white"
+                          : "bg-black border-ivory/15 text-ivory hover:border-crimson/60"
+                      }`}
+                    >
+                      <span>
+                        {selected ? "✓ " : ""}
+                        {d.name}{" "}
+                        <span className="font-normal opacity-75">({getDeckCount(d.id)})</span>
+                      </span>
+                      <span className="font-mono text-[10px] opacity-80">{d.desc}</span>
+                    </button>
+                  );
+                })}
               </div>
             </div>
 

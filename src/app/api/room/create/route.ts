@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { Timestamp } from "firebase-admin/firestore";
+import { deriveLegacyDeckId, normalizeDecks } from "@/data/words";
 import { getAdminDb } from "@/lib/firebaseAdmin";
 import {
   PHASE1_DURATION_SEC,
@@ -18,7 +19,9 @@ export async function POST(req: Request) {
   try {
     const body = await req.json();
     const playerName = sanitizePlayerName(String(body?.playerName ?? ""));
-    const deck = (body?.deck ?? "all") as DeckId;
+    const rawDeck = (body?.deck ?? "all") as DeckId;
+    const decks = normalizeDecks(rawDeck, body?.decks);
+    const deck = deriveLegacyDeckId(decks);
 
     if (!playerName) {
       return NextResponse.json(
@@ -52,6 +55,7 @@ export async function POST(req: Request) {
       status: "lobby",
       hostId: playerId,
       deck,
+      decks,
       caseNumber: 1,
       masterRotationIndex: 0,
       masterMode: "rotate",
