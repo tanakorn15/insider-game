@@ -2526,6 +2526,21 @@ export function GameplayTabletop({
                   </p>
                 </div>
 
+                {/* Show grouped vote breakdown immediately on tie (since tie skips verdictSealed) */}
+                {room.sealedVerdict.isTie && groupedSealedVotes.length > 0 && (
+                  <div className="px-4 py-3 border-t border-ink/12 bg-white/40 text-left">
+                    <div className="font-mono text-[10px] tracking-[0.14em] text-ink-soft uppercase mb-1">
+                      ใครโหวตใครบ้าง
+                    </div>
+                    {renderGroupedVotes(groupedSealedVotes, {
+                      topName: room.sealedVerdict.accusedName,
+                      tiedNames: room.sealedVerdict.tiedNames,
+                      isTie: true,
+                      revealInsider: false,
+                    })}
+                  </div>
+                )}
+
                 {/* Face-Down Sealed Insider Card */}
                 <div className="px-4 pb-4">
                   <div

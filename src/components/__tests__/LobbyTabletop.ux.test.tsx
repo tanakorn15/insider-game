@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { LobbyTabletop } from "@/components/LobbyTabletop";
@@ -112,7 +112,7 @@ describe("LobbyTabletop UX/UI — Circle Gathering, QR Share & Host Controls", (
     const urlInput = screen.getByLabelText(/ลิงก์เชิญเข้าห้อง/i) as HTMLInputElement;
     expect(urlInput.value).toContain("/room/XY78");
 
-    await user.click(screen.getByRole("button", { name: /คัดลอก/i }));
+    await user.click(within(dialog).getByRole("button", { name: /คัดลอก/i }));
     expect(writeText).toHaveBeenCalledWith(urlInput.value);
     expect(screen.getByText(/✓ คัดลอกแล้ว/i)).toBeInTheDocument();
 

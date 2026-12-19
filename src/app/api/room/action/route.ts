@@ -194,7 +194,8 @@ function enterVoteState(
     const sealed = resolveSingleVoteToSealed(room, secret, botVotes);
     return {
       roomPatch: {
-        status: "verdictSealed",
+        // Tie vote skips verdictSealed so players immediately see "Tie — Insider wins!" while keeping Insider sealed.
+        status: sealed.sealedVerdict.isTie ? "verdictChecked" : "verdictSealed",
         phase2PausedAt: null,
         phase2PausedRemainingSec: null,
         voteSubmittedIds: botSubmittedIds,
@@ -254,7 +255,8 @@ function advanceVoteIfReady(
   const sealed = resolveSingleVoteToSealed(room, secret, votes);
   return {
     roomPatch: {
-      status: "verdictSealed",
+      // Tie vote skips verdictSealed so players immediately see "Tie — Insider wins!" while keeping Insider sealed.
+      status: sealed.sealedVerdict.isTie ? "verdictChecked" : "verdictSealed",
       voteSubmittedIds: submittedIds,
       voteCounts: sealed.voteCounts,
       sealedVerdict: sealed.sealedVerdict,

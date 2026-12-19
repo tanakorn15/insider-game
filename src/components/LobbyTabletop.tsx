@@ -395,39 +395,6 @@ export function LobbyTabletop({
               📖 กติกา
             </button>
 
-            {/* Unified Room Ticket + QR Share Capsule */}
-            <div className="relative flex items-stretch bg-gradient-to-b from-[#F7F3EB] to-[#EAE1D0] text-ink border border-brass/65 border-b-[3px] border-b-[#C8BBA2] rounded-xl shadow-md overflow-hidden">
-              <button
-                type="button"
-                onClick={() => copyInviteLink(false)}
-                className="min-h-[38px] desk:min-h-[34px] px-2.5 py-1 flex items-center gap-1.5 text-xs font-semibold hover:bg-black/5 active:translate-y-0.5 transition"
-                title="คลิกเพื่อคัดลอกลิงก์เชิญเข้าห้อง"
-              >
-                <span className="hidden sm:inline text-ink/70">ห้อง</span>
-                <span className="font-mono text-sm font-bold tracking-widest text-crimson">
-                  {room.code}
-                </span>
-              </button>
-              <span className="w-px bg-ink/15 my-1.5" aria-hidden="true" />
-              <button
-                type="button"
-                onClick={() => {
-                  playTactileSound("card", soundEnabled);
-                  setShareModalOpen(true);
-                }}
-                className="min-h-[38px] desk:min-h-[34px] px-2.5 py-1 flex items-center justify-center font-mono text-[11px] font-bold text-[#7A5311] hover:bg-brass/20 transition"
-                title="แชร์ลิงก์ห้องและ QR Code"
-                aria-label="แชร์ลิงก์ห้องและ QR Code"
-              >
-                QR
-              </button>
-            </div>
-            {copiedToast && (
-              <span className="fixed top-14 right-4 px-2.5 py-1 rounded border border-crimson bg-[#1C080C] text-crimson font-mono text-[10px] font-bold whitespace-nowrap z-40 shadow-lg">
-                ✓ คัดลอกลิงก์ห้อง {room.code} แล้ว!
-              </span>
-            )}
-
             <button
               type="button"
               onClick={() => {
@@ -443,6 +410,69 @@ export function LobbyTabletop({
             </button>
           </div>
         </header>
+
+        {/* HERO TABLE TICKET — Speakeasy Room Code Banner (Easy to read across the table) */}
+        <section
+          aria-label="รหัสห้องสำหรับชวนเพื่อน"
+          className="shrink-0 relative overflow-hidden rounded-2xl border border-brass/65 border-b-[4px] border-b-[#9E782B] bg-gradient-to-br from-[#FAF5EA] via-[#F2E9D6] to-[#E5D8BD] text-ink shadow-[0_12px_28px_rgba(0,0,0,0.48)] px-4 py-3 desk:px-6 desk:py-3.5"
+        >
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-3 top-2 bottom-2 rounded-xl border border-dashed border-ink/15"
+          />
+          <div className="relative flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
+            <div className="flex items-center justify-between sm:justify-start gap-3">
+              <div className="flex flex-col">
+                <span className="font-mono text-[10px] font-bold tracking-[0.22em] text-[#7A5311] uppercase">
+                  TABLE CODE • รหัสโต๊ะ
+                </span>
+                <span className="font-mono text-3xl sm:text-4xl font-bold tracking-[0.26em] text-crimson leading-none mt-1 select-all">
+                  {room.code}
+                </span>
+              </div>
+              <span className="sm:hidden inline-flex items-center px-2.5 py-1 rounded-full bg-[#2B1015] text-brass-light font-mono text-[11px] font-bold">
+                {playerCount}/8
+              </span>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => copyInviteLink(false)}
+                className="flex-1 sm:flex-none min-h-[40px] px-3.5 rounded-xl bg-[#2B1015] hover:bg-[#3B171D] text-ivory font-heading text-xs font-bold border border-brass/50 shadow active:translate-y-0.5 transition"
+                title="คลิกเพื่อคัดลอกลิงก์เชิญเข้าห้อง"
+              >
+                {copiedToast ? "✓ คัดลอกแล้ว" : "คัดลอกลิงก์"}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  playTactileSound("card", soundEnabled);
+                  setShareModalOpen(true);
+                }}
+                className="flex-1 sm:flex-none min-h-[40px] px-3.5 rounded-xl bg-gradient-to-b from-[#E6B856] to-[#C8942E] hover:brightness-105 text-[#1A1108] font-heading text-xs font-bold border border-[#8A641E] shadow active:translate-y-0.5 transition"
+                title="แชร์ลิงก์ห้องและ QR Code"
+                aria-label="แชร์ลิงก์ห้องและ QR Code"
+              >
+                QR Code
+              </button>
+              {canNativeShare && (
+                <button
+                  type="button"
+                  onClick={() => void handleNativeShare()}
+                  className="min-h-[40px] px-3 rounded-xl bg-ink/10 hover:bg-ink/15 text-ink font-heading text-xs font-bold border border-ink/20 transition"
+                >
+                  แชร์
+                </button>
+              )}
+            </div>
+          </div>
+          {copiedToast && (
+            <span className="sr-only">
+              ✓ คัดลอกลิงก์ห้อง {room.code} แล้ว!
+            </span>
+          )}
+        </section>
 
         {/* BANNERS */}
         {error && (
@@ -738,21 +768,29 @@ export function LobbyTabletop({
                   return (
                     <div
                       key={`empty-${seatNum}`}
-                      className="rounded-xl px-3 py-2.5 flex items-center justify-between gap-2 border border-dashed border-brass/30 bg-black/30 text-ivory/50"
+                      className="rounded-xl px-3 py-2.5 flex items-center justify-between gap-2 border border-dashed border-brass/35 bg-black/25 hover:bg-brass/10 hover:border-brass/60 text-ivory/65 transition"
                     >
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <div className="w-9 h-9 rounded-full border border-dashed border-brass/35 flex items-center justify-center font-mono text-xs text-brass/60 shrink-0">
-                          #{seatNum}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          playTactileSound("card", soundEnabled);
+                          setShareModalOpen(true);
+                        }}
+                        className="flex items-center gap-2.5 min-w-0 flex-1 text-left"
+                        title="แตะเพื่อเปิด QR ชวนเพื่อนมานั่งที่นั่งนี้"
+                      >
+                        <div className="w-9 h-9 rounded-full border border-dashed border-brass/45 flex items-center justify-center font-mono text-xs text-brass/80 shrink-0">
+                          +
                         </div>
                         <div className="min-w-0">
-                          <span className="block text-xs font-semibold">
-                            ที่นั่งว่าง #{seatNum}
+                          <span className="block text-xs font-heading font-bold text-ivory/80">
+                            ว่าง #{seatNum} • แตะเชิญ
                           </span>
-                          <span className="block text-[10.5px] opacity-65">
-                            {isHost ? "รอเพื่อน หรือเพิ่มบอท" : "รอผู้เล่นเข้าร่วม"}
+                          <span className="block text-[10.5px] text-brass-light/65">
+                            {isHost ? "เปิด QR หรือเพิ่มบอท" : "เปิด QR ชวนเพื่อน"}
                           </span>
                         </div>
-                      </div>
+                      </button>
                       {isHost && (
                         <button
                           type="button"
@@ -761,7 +799,7 @@ export function LobbyTabletop({
                             playTactileSound("card", soundEnabled);
                             onAction("add_bot");
                           }}
-                          className="min-h-[38px] px-2.5 py-1 rounded-lg border border-brass/45 bg-brass/15 text-brass-light font-heading text-xs font-bold shrink-0"
+                          className="min-h-[38px] px-2.5 py-1 rounded-lg border border-brass/45 bg-brass/15 hover:bg-brass/25 text-brass-light font-heading text-xs font-bold shrink-0 transition"
                         >
                           + บอท
                         </button>
