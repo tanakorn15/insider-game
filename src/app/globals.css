@@ -3,27 +3,28 @@
 @tailwind utilities;
 
 :root {
-  /* Oink Velvet & Ivory Palette */
-  --felt-spot: #3B151B;
-  --felt-mid: #220B0F;
-  --felt-edge: #110507;
-  --table-spotlight: radial-gradient(circle at 50% 42%, var(--felt-spot) 0%, var(--felt-mid) 48%, var(--felt-edge) 100%);
+  /* Insider Black — Black × Red × Bone Palette */
+  --felt-spot: #1A090D;
+  --felt-mid: #0D0D11;
+  --felt-edge: #070709;
+  --table-spotlight: radial-gradient(ellipse 75% 65% at 50% 44%, var(--felt-spot) 0%, var(--felt-mid) 50%, var(--felt-edge) 100%);
 
-  --playmat-brass: rgba(217, 164, 65, 0.22);
-  --playmat-brass-soft: rgba(217, 164, 65, 0.11);
+  --playmat-brass: rgba(242, 237, 227, 0.16);
+  --playmat-brass-soft: rgba(242, 237, 227, 0.08);
 
-  --ivory-card: #F4EFE6;
-  --ivory-edge: #C9BFA9;
-  --ink-charcoal: #1C1917;
-  --ink-soft: #57534E;
+  --ivory-card: #F2EDE3;
+  --ivory-edge: #C9C0B0;
+  --ink-charcoal: #0A0A0C;
+  --ink-soft: #55504A;
 
-  --crimson: #D92B3A;
-  --crimson-back: #7C1520;
-  --crimson-back-deep: #520C14;
-  --crimson-dark: #8E1924;
-  --brass: #D9A441;
-  --brass-dark: #8A641E;
-  --emerald-ink: #1E6B47;
+  --crimson: #E31B2D;
+  --crimson-bright: #FF293D;
+  --crimson-back: #7A0B15;
+  --crimson-back-deep: #3C060C;
+  --crimson-dark: #7A0B15;
+  --brass: #B8B0A4;
+  --brass-dark: #6E685F;
+  --emerald-ink: #E31B2D;
 
   --ease-snap: cubic-bezier(0.22, 1, 0.36, 1);
 }
@@ -1266,13 +1267,22 @@ body {
 
 /* ==================== MOBILE-FIRST TABLETOP UTILITIES ==================== */
 .table-felt {
-  background-color: #110507;
+  background-color: #070709;
   background-image:
-    radial-gradient(rgba(242, 203, 120, 0.04) 1px, transparent 0),
-    radial-gradient(ellipse 82% 72% at 50% 38%, #3B151B 0%, #220B0F 54%, #110507 100%);
-  background-size: 18px 18px, 100% 100%;
+    radial-gradient(ellipse 75% 65% at 50% 44%, #1A090D 0%, #0D0D11 50%, #070709 100%);
+  background-size: 100% 100%;
   -webkit-tap-highlight-color: transparent;
   user-select: none;
+}
+
+@media (min-width: 768px) {
+  .table-felt {
+    background-image:
+      linear-gradient(90deg, rgba(242, 237, 227, 0.03) 1px, transparent 1px),
+      linear-gradient(0deg, rgba(242, 237, 227, 0.03) 1px, transparent 1px),
+      radial-gradient(ellipse 68% 64% at 44% 46%, #24090D 0%, #0D0D11 52%, #060608 100%);
+    background-size: 48px 48px, 48px 48px, 100% 100%;
+  }
 }
 
 .table-felt button,
@@ -1289,58 +1299,110 @@ body {
 }
 
 .phase2-rim {
-  box-shadow: inset 0 0 0 3px rgba(217, 43, 58, 0.8);
+  box-shadow: inset 0 0 0 3px #E31B2D, inset 0 0 100px rgba(227, 27, 45, 0.28);
 }
 
-/* ==================== SPEAKEASY PHASE ATMOSPHERE & STINGER ==================== */
+/* ==================== INSIDER BLACK PHASE ATMOSPHERE & COMPONENTS ==================== */
 .table-felt--role {
   background-image:
-    radial-gradient(rgba(242, 203, 120, 0.03) 1px, transparent 0),
-    radial-gradient(ellipse 66% 58% at 50% 62%, #3A161D 0%, #1C080C 58%, #0C0305 100%);
-  box-shadow: inset 0 0 90px rgba(0, 0, 0, 0.65);
+    radial-gradient(ellipse 68% 60% at 50% 54%, #1C080C 0%, #0B0B0E 58%, #050506 100%);
+  box-shadow: inset 0 0 90px rgba(0, 0, 0, 0.72);
 }
 
 .table-felt--phase1 {
   background-image:
-    radial-gradient(rgba(242, 203, 120, 0.05) 1px, transparent 0),
-    radial-gradient(ellipse 84% 72% at 50% 36%, #451B1E 0%, #240D10 56%, #110507 100%);
-  box-shadow: inset 0 0 0 1px rgba(217, 164, 65, 0.28);
+    radial-gradient(ellipse 75% 65% at 50% 44%, #1A090D 0%, #0D0D11 50%, #070709 100%);
+  box-shadow: inset 0 0 0 1px rgba(242, 237, 227, 0.14);
 }
 
-.table-felt--phase2 {
-  background-image:
-    radial-gradient(rgba(217, 43, 58, 0.055) 1px, transparent 0),
-    radial-gradient(ellipse 78% 68% at 50% 38%, #4A1419 0%, #21080B 56%, #0D0304 100%);
-  box-shadow:
-    inset 0 0 0 3px rgba(217, 43, 58, 0.82),
-    inset 0 0 70px rgba(217, 43, 58, 0.2);
-}
-
+.table-felt--phase2,
 .table-felt--vote {
   background-image:
-    radial-gradient(rgba(217, 43, 58, 0.07) 1px, transparent 0),
-    radial-gradient(ellipse 70% 62% at 50% 42%, #541219 0%, #220609 55%, #0A0203 100%);
+    radial-gradient(circle at 50% 44%, #3C060C 0%, #140507 54%, #060203 100%);
   box-shadow:
-    inset 0 0 0 4px rgba(217, 43, 58, 0.92),
-    inset 0 0 95px rgba(217, 43, 58, 0.3);
+    inset 0 0 0 3px #E31B2D,
+    inset 0 0 100px rgba(227, 27, 45, 0.28);
+}
+
+@media (min-width: 768px) {
+  .table-felt--phase1 {
+    background-image:
+      linear-gradient(90deg, rgba(242, 237, 227, 0.03) 1px, transparent 1px),
+      linear-gradient(0deg, rgba(242, 237, 227, 0.03) 1px, transparent 1px),
+      radial-gradient(ellipse 68% 64% at 44% 46%, #24090D 0%, #0D0D11 52%, #060608 100%);
+    background-size: 48px 48px, 48px 48px, 100% 100%;
+  }
+
+  .table-felt--phase2,
+  .table-felt--vote {
+    background-image:
+      linear-gradient(90deg, rgba(227, 27, 45, 0.06) 1px, transparent 1px),
+      linear-gradient(0deg, rgba(227, 27, 45, 0.06) 1px, transparent 1px),
+      radial-gradient(circle at 46% 48%, #47070F 0%, #140507 56%, #050203 100%);
+    background-size: 48px 48px, 48px 48px, 100% 100%;
+  }
 }
 
 .table-felt--verdict-citizens {
   background-image:
-    radial-gradient(rgba(242, 203, 120, 0.07) 1px, transparent 0),
-    radial-gradient(ellipse 88% 76% at 50% 40%, #3E2A16 0%, #1F120D 56%, #0E0605 100%);
+    radial-gradient(ellipse 84% 72% at 50% 42%, #241F1B 0%, #0E0E10 56%, #060607 100%);
   box-shadow:
-    inset 0 0 0 2.5px rgba(217, 164, 65, 0.7),
-    inset 0 0 80px rgba(217, 164, 65, 0.16);
+    inset 0 0 0 2px #F2EDE3,
+    inset 0 0 80px rgba(242, 237, 227, 0.08);
 }
 
 .table-felt--verdict-insider {
   background-image:
-    radial-gradient(rgba(217, 43, 58, 0.08) 1px, transparent 0),
-    radial-gradient(ellipse 84% 72% at 50% 40%, #561018 0%, #24060A 56%, #0B0203 100%);
+    radial-gradient(circle at 50% 44%, #4B070E 0%, #170407 55%, #060203 100%);
   box-shadow:
-    inset 0 0 0 3px rgba(217, 43, 58, 0.9),
-    inset 0 0 90px rgba(217, 43, 58, 0.25);
+    inset 0 0 0 3px #E31B2D,
+    inset 0 0 110px rgba(227, 27, 45, 0.32);
+}
+
+.ib-card {
+  background: #F2EDE3;
+  color: #0A0A0C;
+  border: 2px solid #0A0A0C;
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.72), 6px 6px 0 #E31B2D;
+}
+
+.ib-card-dark {
+  background: #131317;
+  color: #F2EDE3;
+  border: 1px solid rgba(242, 237, 227, 0.16);
+  border-top: 4px solid #E31B2D;
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.72);
+}
+
+.ib-stamp {
+  display: inline-block;
+  border: 2.5px solid #E31B2D;
+  color: #E31B2D;
+  padding: 4px 14px;
+  font-family: var(--font-heading), "Prompt", sans-serif;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  transform: rotate(-2.5deg);
+}
+
+.ib-poster-panel {
+  border-left: 4px solid #E31B2D;
+  background: linear-gradient(90deg, rgba(227, 27, 45, 0.09) 0%, transparent 100%);
+}
+
+@keyframes ibSandFlow {
+  0%, 100% {
+    opacity: 0.9;
+    transform: translateY(0);
+  }
+  50% {
+    opacity: 0.35;
+    transform: translateY(3px);
+  }
+}
+
+.ib-sand-stream {
+  animation: ibSandFlow 1.2s ease-in-out infinite;
 }
 
 @keyframes phaseStingerFlash {

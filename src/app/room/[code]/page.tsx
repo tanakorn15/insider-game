@@ -826,28 +826,48 @@ export default function RoomPage() {
       router.push("/");
       return;
     }
-    wasJoinedRef.current = false;
+    setError(null);
     setBusyAction(true);
     try {
-      await fetch("/api/room/action", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          roomCode,
-          playerId: session.playerId,
-          playerToken: session.playerToken,
-          action: "leave_room",
-        }),
-      });
-    } catch {
-      // Navigate back home even if network request fails
-    } finally {
+      const res = await fetchWithTimeout(
+        "/api/room/action",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            roomCode,
+            playerId: session.playerId,
+            playerToken: session.playerToken,
+            action: "leave_room",
+          }),
+        },
+        8_000
+      );
+      const canClearSession =
+        res.ok || res.status === 404 || res.status === 403;
+      if (!canClearSession) {
+        const data = await res.json().catch(() => null);
+        throw new Error(
+          data?.error || "ออกจากห้องไม่สำเร็จ กรุณาลองอีกครั้ง (กันชื่อค้างในห้อง)"
+        );
+      }
+
+      wasJoinedRef.current = false;
       localStorage.removeItem(`insider_session_${roomCode}`);
       if (localStorage.getItem("insider_last_room") === roomCode) {
         localStorage.removeItem("insider_last_room");
       }
-      setBusyAction(false);
       router.push("/");
+    } catch (err) {
+      setError(
+        isAbortError(err)
+          ? "การเชื่อมต่อหมดเวลาขณะออกจากห้อง กรุณาลองอีกครั้ง"
+          : err instanceof Error
+          ? err.message
+          : "ออกจากห้องไม่สำเร็จ กรุณาลองอีกครั้ง"
+      );
+    } finally {
+      setBusyAction(false);
     }
   }
 

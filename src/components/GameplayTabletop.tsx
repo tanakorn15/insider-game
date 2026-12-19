@@ -23,6 +23,7 @@ import {
 import { LandscapeGuard } from "@/components/LandscapeGuard";
 import { RulesModal } from "@/components/RulesModal";
 import { SoftSpotlight, type SpotlightStep } from "@/components/SoftSpotlight";
+import { EyeKeyholeIcon, SandHourglassIcon } from "@/components/InsiderIcons";
 import type {
   AnswerType,
   PublicRoomState,
@@ -579,7 +580,7 @@ export function GameplayTabletop({
       : "รอเพื่อนกดพร้อม..."
     : isPhase1
     ? isMaster
-      ? "ตอบ ใช่ / ไม่ใช่ / ไม่รู้"
+      ? "ตอบคำถามสดในวง!"
       : isInsiderRole
       ? "เนียนพาไปคำลับ!"
       : "ถามหาคำ • จับพิรุธ!"
@@ -1410,31 +1411,35 @@ export function GameplayTabletop({
                 const isActive = idx === phaseStepIndex;
                 const isPast = idx < phaseStepIndex;
                 return (
-                  <div key={label} className="flex items-center gap-1.5 sm:gap-2.5">
-                    <span
-                      className={
-                        isActive
-                          ? `font-bold px-1 pb-0.5 border-b-2 ${
-                              isPhase2 || isVote
-                                ? "text-ivory border-crimson"
-                                : "text-brass-light border-brass"
-                            }`
-                          : isPast
-                          ? "text-ivory/35 line-through decoration-brass/40"
-                          : "text-ivory/25"
-                      }
-                    >
-                      {label}
+                  <div key={label} className="flex items-center gap-1.5 sm:gap-2">
+                    <span className="flex items-center gap-1">
+                      <span
+                        aria-hidden="true"
+                        className={
+                          isActive
+                            ? "w-2 h-2 bg-crimson-bright rotate-45 inline-block"
+                            : isPast
+                            ? "w-1.5 h-1.5 bg-crimson/55 rotate-45 inline-block"
+                            : "w-1.5 h-1.5 bg-ivory/20 rotate-45 inline-block"
+                        }
+                      />
+                      <span
+                        className={
+                          isActive
+                            ? "font-bold text-white"
+                            : isPast
+                            ? "text-ivory/40 line-through decoration-crimson/70"
+                            : "text-ivory/30"
+                        }
+                      >
+                        {label}
+                      </span>
                     </span>
                     {idx < PHASE_STEPS.length - 1 && (
                       <span
                         aria-hidden="true"
-                        className={
-                          isPast ? "text-brass/45 text-[9px]" : "text-ivory/15 text-[9px]"
-                        }
-                      >
-                        ▸
-                      </span>
+                        className="w-2.5 sm:w-4 h-px bg-ivory/15 inline-block"
+                      />
                     )}
                   </div>
                 );
@@ -1639,17 +1644,9 @@ export function GameplayTabletop({
                   key={p.id}
                   type="button"
                   onClick={() => {
-                    if (isLocked) return;
+                    if (isLocked || isPhase2) return;
                     onCycleMemo(p.id);
                     vibrate(10, hapticsEnabled);
-                    if (
-                      trainingEnabled &&
-                      !coachDismissedPhase &&
-                      isPhase2 &&
-                      coachStep === 2
-                    ) {
-                      setCoachStep(3);
-                    }
                   }}
                   style={
                     {
@@ -2171,7 +2168,7 @@ export function GameplayTabletop({
                         cy="72"
                         r="65"
                         fill="none"
-                        stroke={isCritical || isPhase2Expired ? "#D92B3A" : "#D9A441"}
+                        stroke={isCritical || isPhase2Expired ? "#FF293D" : "#E31B2D"}
                         strokeWidth="5"
                         strokeLinecap="round"
                         strokeDasharray={RING_CIRC}
@@ -2182,37 +2179,15 @@ export function GameplayTabletop({
                         }}
                       />
                     </svg>
-                    <svg
-                      className={`hourglass-svg relative z-10 w-16 h-16 ${
-                        isPhase2 && hourglassFlipped ? "is-flipped" : ""
-                      } ${isTimerPaused ? "is-paused" : ""}`}
-                      viewBox="0 0 64 64"
-                      fill="none"
-                      aria-hidden="true"
-                    >
-                      <rect x="14" y="6" width="36" height="4.5" rx="2" fill="#D9A441" />
-                      <rect x="14" y="53.5" width="36" height="4.5" rx="2" fill="#D9A441" />
-                      <rect x="17" y="10" width="2.5" height="44" fill="#9A6D1F" />
-                      <rect x="44.5" y="10" width="2.5" height="44" fill="#9A6D1F" />
-                      <path
-                        d="M21 11 H43 C43 22 34 28 34 32 C34 36 43 42 43 53 H21 C21 42 30 36 30 32 C30 28 21 22 21 11 Z"
-                        fill="#1D0B0F"
-                        stroke="#F5EFE4"
-                        strokeOpacity="0.55"
-                        strokeWidth="1.4"
-                      />
-                      <path
-                        d="M24 19 Q32 22 40 19 C38 25 33 29 32 31 C31 29 26 25 24 19 Z"
-                        fill="#F2CB78"
-                      />
-                      <path
-                        d="M23 52 C26 45 29 41 32 40 C35 41 38 45 41 52 Z"
-                        fill="#D9A441"
-                      />
-                      <circle cx="32" cy="31" r="1.2" fill="#F2CB78" className="sand-p1" />
-                      <circle cx="31.5" cy="31" r="1" fill="#D9A441" className="sand-p2" />
-                      <circle cx="32.5" cy="31" r="1.1" fill="#FFF3C4" className="sand-p3" />
-                    </svg>
+                    <SandHourglassIcon
+                      width={62}
+                      progress={Math.max(0.02, Math.min(1, 1 - dashOffset / RING_CIRC))}
+                      urgent={Boolean(isCritical || isPhase2Expired || isPhase2)}
+                      paused={isTimerPaused}
+                      className={`relative z-10 ${
+                        isPhase2 && hourglassFlipped ? "rotate-180 transition-transform duration-500" : ""
+                      }`}
+                    />
                   </div>
                   <div className="mt-2 text-center">
                     <div
@@ -2444,10 +2419,35 @@ export function GameplayTabletop({
 
           {/* -------------------- VIEW 3A: VERDICT STEP 1 — BALLOT TALLY CARD -------------------- */}
           {isVerdictSealed && room.sealedVerdict && (
-            <div className="my-auto w-full max-w-md mx-auto flex flex-col items-center gap-2.5">
+            <div className="my-auto w-full max-w-md desk:max-w-4xl mx-auto grid grid-cols-1 desk:grid-cols-12 gap-4 desk:gap-8 items-center">
+              <aside className="hidden desk:flex desk:col-span-5 flex-col items-start gap-3 px-6 py-5 ib-poster-panel">
+                <EyeKeyholeIcon width={76} />
+                <span className="font-mono text-[10.5px] tracking-[0.26em] text-crimson-bright uppercase">
+                  STEP 1/3 // BALLOT TALLY
+                </span>
+                <h2 className="font-heading text-4xl font-extrabold leading-[0.95] text-ivory">
+                  MOST
+                  <br />
+                  <span className="text-crimson-bright">VOTED</span>
+                </h2>
+                <p className="text-xs text-ivory/65 leading-relaxed">
+                  นับคะแนนโหวตเรียบร้อยแล้ว
+                  <br />
+                  รอ <strong className="text-ivory">Master</strong> กดตรวจผู้ต้องสงสัย
+                </p>
+                <div className="flex flex-wrap gap-2 mt-1 font-mono text-[10px]">
+                  <span className="px-2.5 py-1 border border-crimson/60 text-crimson-bright">
+                    STEP 1 / 3
+                  </span>
+                  <span className="px-2.5 py-1 border border-ivory/20 text-ivory/70">
+                    MASTER CONTROL
+                  </span>
+                </div>
+              </aside>
+              <div className="desk:col-span-7 flex flex-col items-center gap-2.5 w-full">
               {renderVerdictStepBar(1)}
 
-              <div className="w-full rounded-2xl bg-gradient-to-b from-[#FAF6EE] to-[#EDE4D3] text-ink border border-[#D8CCB6] border-b-4 border-b-[#B5A58B] shadow-[0_20px_44px_rgba(0,0,0,0.65)] overflow-hidden">
+              <div className="ib-card w-full overflow-hidden">
                 <div className="px-4 py-2.5 border-b border-ink/12 flex items-center justify-between text-[10.5px] font-mono text-ink-soft">
                   <span className="tracking-[0.14em] uppercase">BALLOT TALLY • CASE #{caseStr}</span>
                   <span>{room.sealedVerdict.voteBreakdown.length} เสียง</span>
@@ -2487,15 +2487,53 @@ export function GameplayTabletop({
                   })}
                 </div>
               </div>
+              </div>
             </div>
           )}
 
           {/* -------------------- VIEW 3B: VERDICT STEP 2 — STAMP + SEALED CARD -------------------- */}
           {isVerdictChecked && room.sealedVerdict && (
-            <div className="my-auto w-full max-w-md mx-auto flex flex-col items-center gap-2.5">
+            <div className="my-auto w-full max-w-md desk:max-w-4xl mx-auto grid grid-cols-1 desk:grid-cols-12 gap-4 desk:gap-8 items-center">
+              <aside className="hidden desk:flex desk:col-span-5 flex-col items-start gap-3 px-6 py-5 ib-poster-panel">
+                <EyeKeyholeIcon width={76} />
+                <span className="font-mono text-[10.5px] tracking-[0.26em] text-crimson-bright uppercase">
+                  {room.sealedVerdict.isTie
+                    ? "TIE VOTE // RESULT"
+                    : "STEP 2/3 // INSPECTION"}
+                </span>
+                <h2 className="font-heading text-4xl font-extrabold leading-[0.95] text-ivory">
+                  {room.sealedVerdict.isTie ? (
+                    <>
+                      INSIDER
+                      <br />
+                      <span className="text-crimson-bright">WINS!</span>
+                    </>
+                  ) : (
+                    <>
+                      WRONG
+                      <br />
+                      <span className="text-crimson-bright">GUESS</span>
+                    </>
+                  )}
+                </h2>
+                <p className="text-xs text-ivory/65 leading-relaxed">
+                  {room.sealedVerdict.isTie
+                    ? "คะแนนสูงสุดเสมอกัน — จับตัวคนร้ายไม่ได้ ฝ่าย Insider ชนะรอบนี้ทันที"
+                    : "ทายผิดคน! ฝ่าย Insider ชนะแล้ว รอ Master เปิดชื่อตัวจริง"}
+                </p>
+                <div className="flex flex-wrap gap-2 mt-1 font-mono text-[10px]">
+                  <span className="px-2.5 py-1 border border-crimson/60 text-crimson-bright">
+                    {room.sealedVerdict.isTie ? "TIE" : "STEP 2 / 3"}
+                  </span>
+                  <span className="px-2.5 py-1 border border-ivory/20 text-ivory/70">
+                    MASTER REVEALS
+                  </span>
+                </div>
+              </aside>
+              <div className="desk:col-span-7 flex flex-col items-center gap-2.5 w-full">
               {renderVerdictStepBar(2)}
 
-              <div className="w-full rounded-2xl bg-gradient-to-b from-[#FAF6EE] to-[#EDE4D3] text-ink border border-[#D8CCB6] border-b-4 border-b-[#B5A58B] shadow-[0_20px_44px_rgba(0,0,0,0.65)] overflow-hidden">
+              <div className="ib-card w-full overflow-hidden">
                 <div className="px-4 py-2.5 border-b border-ink/12 flex items-center justify-between text-[10.5px] font-mono text-ink-soft">
                   <span className="tracking-[0.14em] uppercase">INSPECTION • CASE #{caseStr}</span>
                   <span>ผลตรวจผู้ต้องสงสัย</span>
@@ -2561,6 +2599,7 @@ export function GameplayTabletop({
                   </div>
                 </div>
               </div>
+              </div>
             </div>
           )}
 
@@ -2572,7 +2611,7 @@ export function GameplayTabletop({
             >
               {room.status === "verdict" && renderVerdictStepBar(3)}
 
-              <div className="w-full rounded-2xl bg-gradient-to-b from-[#FAF6EE] to-[#EDE4D3] text-ink border border-[#D8CCB6] border-b-4 border-b-[#B5A58B] shadow-[0_20px_44px_rgba(0,0,0,0.65)] overflow-hidden">
+              <div className="ib-card w-full overflow-hidden">
                 {/* Card Header: Outcome Stamp + Summary/Votes Tab */}
                 <div className="px-4 py-2.5 border-b border-ink/12 flex items-center justify-between gap-2 bg-white/40">
                   <span
@@ -2791,111 +2830,21 @@ export function GameplayTabletop({
             </div>
           )}
 
-          {/* PHASE I — MASTER POV */}
+          {/* PHASE I — MASTER POV (Insider Black: single decisive button for live circle play) */}
           {isPhase1 && isMaster && (
-            <div className="flex flex-col desk:flex-row items-center justify-between gap-2.5 desk:gap-4">
-              <div
-                data-coach-target="answer-tiles"
-                className="grid grid-cols-3 gap-2 desk:gap-2.5 w-full desk:flex-1 rounded-xl"
+            <div className="flex flex-col items-center justify-center w-full">
+              <button
+                type="button"
+                data-coach-target="word-found"
+                disabled={busyAction}
+                onClick={() => onSetPickingGuesser(true)}
+                className={`w-full desk:max-w-lg min-h-[58px] bg-crimson hover:bg-crimson-bright border-2 border-crimson-bright shadow-[0_10px_24px_rgba(227,27,45,0.34)] text-white font-heading text-lg font-extrabold flex items-center justify-center gap-2.5 active:translate-y-0.5 transition ${
+                  depressedKey === "found" ? "translate-y-1" : ""
+                }`}
               >
-                <button
-                  type="button"
-                  disabled={busyAction}
-                  onClick={() => {
-                    vibrate(15, hapticsEnabled);
-                    onAction("stamp", { answer: "yes" });
-                  }}
-                  className={`relative min-h-[54px] rounded-xl bg-gradient-to-b from-[#FAF6EE] to-[#EAE1D1] text-ink border border-ink/15 border-b-[5px] border-b-emeraldInk px-2 py-2 flex flex-col items-center justify-center shadow-lg transition ${
-                    depressedKey === "yes" ? "translate-y-1 border-b-2" : "active:translate-y-0.5"
-                  }`}
-                >
-                  <span className="hidden desk:block absolute top-1.5 left-1.5 font-mono text-[9px] font-bold px-1 rounded bg-ink/10 text-ink/70">
-                    [1]
-                  </span>
-                  <span className="text-lg font-bold text-emeraldInk leading-none">
-                    ✓
-                  </span>
-                  <span className="font-heading text-xs desk:text-sm font-bold mt-0.5">
-                    ใช่ (YES)
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  disabled={busyAction}
-                  onClick={() => {
-                    vibrate(15, hapticsEnabled);
-                    onAction("stamp", { answer: "no" });
-                  }}
-                  className={`relative min-h-[54px] rounded-xl bg-gradient-to-b from-[#FAF6EE] to-[#EAE1D1] text-ink border border-ink/15 border-b-[5px] border-b-red-700 px-2 py-2 flex flex-col items-center justify-center shadow-lg transition ${
-                    depressedKey === "no" ? "translate-y-1 border-b-2" : "active:translate-y-0.5"
-                  }`}
-                >
-                  <span className="hidden desk:block absolute top-1.5 left-1.5 font-mono text-[9px] font-bold px-1 rounded bg-ink/10 text-ink/70">
-                    [2]
-                  </span>
-                  <span className="text-lg font-bold text-red-700 leading-none">
-                    ✗
-                  </span>
-                  <span className="font-heading text-xs desk:text-sm font-bold mt-0.5">
-                    ไม่ใช่ (NO)
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  disabled={busyAction}
-                  onClick={() => {
-                    vibrate(15, hapticsEnabled);
-                    onAction("stamp", { answer: "maybe" });
-                  }}
-                  className={`relative min-h-[54px] rounded-xl bg-gradient-to-b from-[#FAF6EE] to-[#EAE1D1] text-ink border border-ink/15 border-b-[5px] border-b-ink-soft px-2 py-2 flex flex-col items-center justify-center shadow-lg transition ${
-                    depressedKey === "maybe" ? "translate-y-1 border-b-2" : "active:translate-y-0.5"
-                  }`}
-                >
-                  <span className="hidden desk:block absolute top-1.5 left-1.5 font-mono text-[9px] font-bold px-1 rounded bg-ink/10 text-ink/70">
-                    [3]
-                  </span>
-                  <span className="text-lg font-bold text-ink-soft leading-none">
-                    ?
-                  </span>
-                  <span className="font-heading text-xs desk:text-sm font-bold mt-0.5">
-                    ไม่รู้
-                  </span>
-                </button>
-              </div>
-              {room.signals.length > 0 && (
-                <button
-                  type="button"
-                  disabled={busyAction}
-                  onClick={() => {
-                    playTactileSound("rustle", soundEnabled);
-                    onAction("undo_stamp");
-                  }}
-                  className="w-full desk:w-auto min-h-[42px] px-3 py-1.5 rounded-xl bg-black/50 border border-brass/35 text-brass-light font-heading text-xs font-semibold hover:bg-brass/15 shrink-0"
-                  title="ย้อนกลับคำตอบล่าสุดที่ปั๊มผิด"
-                >
-                  ↩ ย้อนล่าสุด
-                </button>
-              )}
-              <div className="hidden desk:block w-px h-14 bg-brass/30 shrink-0" />
-              <div className="w-full desk:w-auto flex flex-col items-center shrink-0">
-                <button
-                  type="button"
-                  data-coach-target="word-found"
-                  disabled={busyAction}
-                  onClick={() => onSetPickingGuesser(true)}
-                  className={`w-full desk:w-[82px] min-h-[50px] desk:h-[82px] rounded-xl desk:rounded-full bg-gradient-to-br from-[#E63946] via-[#B81D2B] to-[#7C0F19] border-2 desk:border-[3px] border-brass shadow-[0_4px_0_#5E0A12] text-ivory font-heading flex desk:flex-col items-center justify-center gap-2 desk:gap-0.5 active:translate-y-0.5 ${
-                    depressedKey === "found" ? "translate-y-1" : ""
-                  }`}
-                >
-                  <span className="text-base">🎯</span>
-                  <span className="text-sm desk:text-[11px] font-bold">
-                    ทายถูกแล้ว!
-                  </span>
-                </button>
-                <span className="hidden desk:block font-mono text-[9.5px] text-brass/80 mt-1">
-                  [ENTER]
-                </span>
-              </div>
+                <span>✓</span>
+                <span>ทายถูกแล้ว! → เข้าช่วงจับผิด</span>
+              </button>
             </div>
           )}
 
@@ -2909,8 +2858,8 @@ export function GameplayTabletop({
                 <span className="text-lg">{role === "insider" ? "👁️" : "🔍"}</span>
                 <span className="font-heading">
                   {role === "insider"
-                    ? "คุณคือ Insider — คอยชี้นำอย่างแนบเนียน (แตะชื่อเพื่อนด้านบนเพื่อปักหมุด)"
-                    : "แตะชื่อเพื่อนด้านบนเพื่อปักหมุดคนน่าสงสัย"}
+                    ? "คุณคือ Insider — เนียนพาเพื่อนทายคำลับให้ถูก"
+                    : "ช่วยกันถามคำถามสดในวงเพื่อหาคำลับ"}
                 </span>
               </div>
               <button

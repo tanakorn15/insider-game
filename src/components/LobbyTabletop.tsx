@@ -19,6 +19,7 @@ import {
 } from "@/lib/sound";
 import { LandscapeGuard } from "@/components/LandscapeGuard";
 import { RulesModal } from "@/components/RulesModal";
+import { EyeKeyholeIcon } from "@/components/InsiderIcons";
 import type {
   DeckId,
   MasterMode,
@@ -411,26 +412,23 @@ export function LobbyTabletop({
           </div>
         </header>
 
-        {/* HERO TABLE TICKET — Speakeasy Room Code Banner (Easy to read across the table) */}
+        {/* HERO TABLE TICKET — Insider Black Stark Bone & Red Plaque */}
         <section
           aria-label="รหัสห้องสำหรับชวนเพื่อน"
-          className="shrink-0 relative overflow-hidden rounded-2xl border border-brass/65 border-b-[4px] border-b-[#9E782B] bg-gradient-to-br from-[#FAF5EA] via-[#F2E9D6] to-[#E5D8BD] text-ink shadow-[0_12px_28px_rgba(0,0,0,0.48)] px-4 py-3 desk:px-6 desk:py-3.5"
+          className="ib-card shrink-0 relative overflow-hidden px-4 py-3 desk:px-6 desk:py-3.5"
         >
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-x-3 top-2 bottom-2 rounded-xl border border-dashed border-ink/15"
-          />
           <div className="relative flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5">
             <div className="flex items-center justify-between sm:justify-start gap-3">
+              <EyeKeyholeIcon width={48} className="hidden sm:block shrink-0" />
               <div className="flex flex-col">
-                <span className="font-mono text-[10px] font-bold tracking-[0.22em] text-[#7A5311] uppercase">
+                <span className="font-mono text-[10px] font-bold tracking-[0.22em] text-crimson uppercase">
                   TABLE CODE • รหัสโต๊ะ
                 </span>
-                <span className="font-mono text-3xl sm:text-4xl font-bold tracking-[0.26em] text-crimson leading-none mt-1 select-all">
+                <span className="font-mono text-3xl sm:text-4xl font-bold tracking-[0.26em] text-ink leading-none mt-1 select-all">
                   {room.code}
                 </span>
               </div>
-              <span className="sm:hidden inline-flex items-center px-2.5 py-1 rounded-full bg-[#2B1015] text-brass-light font-mono text-[11px] font-bold">
+              <span className="sm:hidden inline-flex items-center px-2.5 py-1 bg-ink text-ivory font-mono text-[11px] font-bold border-l-2 border-crimson">
                 {playerCount}/8
               </span>
             </div>
@@ -439,7 +437,7 @@ export function LobbyTabletop({
               <button
                 type="button"
                 onClick={() => copyInviteLink(false)}
-                className="flex-1 sm:flex-none min-h-[40px] px-3.5 rounded-xl bg-[#2B1015] hover:bg-[#3B171D] text-ivory font-heading text-xs font-bold border border-brass/50 shadow active:translate-y-0.5 transition"
+                className="flex-1 sm:flex-none min-h-[40px] px-3.5 bg-transparent hover:bg-ink/5 text-ink font-heading text-xs font-bold border-2 border-ink active:translate-y-0.5 transition"
                 title="คลิกเพื่อคัดลอกลิงก์เชิญเข้าห้อง"
               >
                 {copiedToast ? "✓ คัดลอกแล้ว" : "คัดลอกลิงก์"}
@@ -450,7 +448,7 @@ export function LobbyTabletop({
                   playTactileSound("card", soundEnabled);
                   setShareModalOpen(true);
                 }}
-                className="flex-1 sm:flex-none min-h-[40px] px-3.5 rounded-xl bg-gradient-to-b from-[#E6B856] to-[#C8942E] hover:brightness-105 text-[#1A1108] font-heading text-xs font-bold border border-[#8A641E] shadow active:translate-y-0.5 transition"
+                className="flex-1 sm:flex-none min-h-[40px] px-4 bg-crimson hover:bg-crimson-bright text-white font-heading text-xs font-bold border-2 border-ink shadow-[2px_2px_0_#0A0A0C] active:translate-y-0.5 transition"
                 title="แชร์ลิงก์ห้องและ QR Code"
                 aria-label="แชร์ลิงก์ห้องและ QR Code"
               >
@@ -460,7 +458,7 @@ export function LobbyTabletop({
                 <button
                   type="button"
                   onClick={() => void handleNativeShare()}
-                  className="min-h-[40px] px-3 rounded-xl bg-ink/10 hover:bg-ink/15 text-ink font-heading text-xs font-bold border border-ink/20 transition"
+                  className="min-h-[40px] px-3 bg-ink/10 hover:bg-ink/15 text-ink font-heading text-xs font-bold border border-ink/25 transition"
                 >
                   แชร์
                 </button>

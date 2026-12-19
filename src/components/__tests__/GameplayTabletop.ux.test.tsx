@@ -189,31 +189,10 @@ describe("GameplayTabletop UX/UI — Real-Life Circle Flow Across All Phases", (
       // Even if skipUsed is false and signals is empty, Phase 1 must NOT show skip word button
       expect(screen.queryByRole("button", { name: /เปลี่ยนคำลับ/i })).toBeNull();
 
-      await user.click(screen.getByRole("button", { name: /ใช่ \(YES\)/i }));
-      expect(onAction).toHaveBeenCalledWith("stamp", { answer: "yes" });
-
-      await user.click(screen.getByRole("button", { name: /ไม่ใช่ \(NO\)/i }));
-      expect(onAction).toHaveBeenCalledWith("stamp", { answer: "no" });
-
-      await user.click(screen.getByRole("button", { name: /ไม่รู้/i }));
-      expect(onAction).toHaveBeenCalledWith("stamp", { answer: "maybe" });
-
-      // When signals exist, Undo is shown and Skip is hidden
-      const withSignals = {
-        ...room,
-        signals: [{ num: 1, answer: "yes" as const, timeStr: "04:50" }],
-      };
-      rerender(
-        <GameplayTabletop
-          {...baseProps}
-          room={withSignals}
-          onAction={onAction}
-          onSetPickingGuesser={onSetPickingGuesser}
-        />
-      );
-      expect(screen.queryByRole("button", { name: /เปลี่ยนคำลับ/i })).toBeNull();
-      await user.click(screen.getByRole("button", { name: /ย้อนล่าสุด/i }));
-      expect(onAction).toHaveBeenCalledWith("undo_stamp");
+      // Insider Black drinking-circle mode: Yes / No / Maybe stamp buttons are removed
+      expect(screen.queryByRole("button", { name: /ใช่ \(YES\)/i })).toBeNull();
+      expect(screen.queryByRole("button", { name: /ไม่ใช่ \(NO\)/i })).toBeNull();
+      expect(screen.queryByRole("button", { name: /ไม่รู้/i })).toBeNull();
 
       await user.click(screen.getByRole("button", { name: /ทายถูกแล้ว!/i }));
       expect(onSetPickingGuesser).toHaveBeenCalledWith(true);
@@ -221,7 +200,7 @@ describe("GameplayTabletop UX/UI — Real-Life Circle Flow Across All Phases", (
       rerender(
         <GameplayTabletop
           {...baseProps}
-          room={withSignals}
+          room={room}
           pickingGuesser={true}
           onAction={onAction}
           onSetPickingGuesser={onSetPickingGuesser}
