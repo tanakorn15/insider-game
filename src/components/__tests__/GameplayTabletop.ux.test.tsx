@@ -230,6 +230,57 @@ describe("GameplayTabletop UX/UI — Insider Black 1:1 Flow Across All Phases", 
       await user.click(screen.getByRole("button", { name: /ขอจังหวะถาม/i }));
       expect(onAction).toHaveBeenCalledWith("ping_hand");
     });
+
+    it("hides Phase 1 word card by default for Master/Insider and supports Hold-to-Peek, Tap-to-Peek 3s, and visibilitychange auto-hide", () => {
+      vi.useFakeTimers();
+      const room = makeRoom({ status: "phase1", players: makePlayers(4), masterId: "p1" });
+
+      render(
+        <GameplayTabletop
+          {...baseProps}
+          room={room}
+          currentPlayerId="p2"
+          isMaster={false}
+          secret={makeSecret({ role: "insider", word: "หมูกระทะ" })}
+        />
+      );
+
+      // Hidden by default with neutral stealth face
+      expect(screen.queryByText("หมูกระทะ")).toBeNull();
+      const card = screen.getByRole("button", { name: "กดค้างหรือแตะเพื่อแอบดูคำลับ" });
+
+      // Hold-to-Peek
+      fireEvent.pointerDown(card);
+      expect(screen.getByText("หมูกระทะ")).toBeInTheDocument();
+      fireEvent.pointerUp(card);
+      expect(screen.queryByText("หมูกระทะ")).toBeNull();
+
+      // Tap-to-Peek 3s auto-hide
+      fireEvent.click(card);
+      expect(screen.getByText("หมูกระทะ")).toBeInTheDocument();
+      act(() => {
+        vi.advanceTimersByTime(3100);
+      });
+      expect(screen.queryByText("หมูกระทะ")).toBeNull();
+
+      // visibilitychange auto-hide
+      fireEvent.click(card);
+      expect(screen.getByText("หมูกระทะ")).toBeInTheDocument();
+      Object.defineProperty(document, "visibilityState", {
+        configurable: true,
+        value: "hidden",
+      });
+      act(() => {
+        document.dispatchEvent(new Event("visibilitychange"));
+      });
+      expect(screen.queryByText("หมูกระทะ")).toBeNull();
+      Object.defineProperty(document, "visibilityState", {
+        configurable: true,
+        value: "visible",
+      });
+
+      vi.useRealTimers();
+    });
   });
 
   describe("Phase 2 — Interrogation", () => {

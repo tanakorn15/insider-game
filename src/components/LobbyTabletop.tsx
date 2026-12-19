@@ -406,21 +406,40 @@ export function LobbyTabletop({
                   }
 
                   return (
-                    <button
+                    <div
                       key={`empty-${seatNum}`}
-                      type="button"
-                      onClick={() => {
-                        playTactileSound("card", soundEnabled);
-                        setShareModalOpen(true);
-                      }}
-                      className="ib-seat empty justify-start hover:border-crimson/60 transition text-left"
-                      title="แตะเพื่อเปิด QR ชวนเพื่อน"
+                      className="ib-seat empty hover:border-crimson/60 transition"
                     >
-                      <span className="font-mono text-[11px] text-ivory/40">
-                        {String(seatNum).padStart(2, "0")}
-                      </span>
-                      <span className="truncate">ว่าง • แตะเชิญ</span>
-                    </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          playTactileSound("card", soundEnabled);
+                          setShareModalOpen(true);
+                        }}
+                        className="flex items-center gap-2 min-w-0 flex-1 text-left"
+                        title="แตะเพื่อเปิด QR ชวนเพื่อน"
+                      >
+                        <span className="font-mono text-[11px] text-ivory/40 shrink-0">
+                          {String(seatNum).padStart(2, "0")}
+                        </span>
+                        <span className="truncate">ว่าง • เชิญ</span>
+                      </button>
+                      {isHost && (
+                        <button
+                          type="button"
+                          disabled={busyAction}
+                          onClick={() => {
+                            playTactileSound("card", soundEnabled);
+                            vibrate(10, hapticsEnabled);
+                            onAction("add_bot");
+                          }}
+                          className="px-2 py-1 border border-crimson/60 bg-crimson/15 hover:bg-crimson hover:text-white text-crimson-bright font-mono text-[10px] font-bold shrink-0 transition disabled:opacity-45"
+                          title="เพิ่มบอทในที่นั่งว่าง"
+                        >
+                          + บอท
+                        </button>
+                      )}
+                    </div>
                   );
                 })}
               </div>

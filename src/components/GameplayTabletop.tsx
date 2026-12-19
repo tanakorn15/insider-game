@@ -406,7 +406,19 @@ export function GameplayTabletop({
   ]);
 
   useEffect(() => {
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden") {
+        setHoldingPeek(false);
+        setTapPeekMode(false);
+        if (tapPeekTimerRef.current) {
+          clearTimeout(tapPeekTimerRef.current);
+          tapPeekTimerRef.current = null;
+        }
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibility);
     return () => {
+      document.removeEventListener("visibilitychange", onVisibility);
       if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
       if (tapPeekTimerRef.current) clearTimeout(tapPeekTimerRef.current);
       if (celebrationTimerRef.current) clearTimeout(celebrationTimerRef.current);
@@ -855,18 +867,51 @@ export function GameplayTabletop({
                 </div>
 
                 {isMaster || role === "insider" ? (
-                  <div className="ib-card p-5 text-center w-full max-w-md mx-auto">
-                    <div className="ib-card-kicker">THEME CARD • คำลับ</div>
-                    <div className="ib-card-divider" />
-                    <div className="font-heading text-4xl font-extrabold leading-tight text-ink">
-                      {revealedWord}
-                    </div>
-                    {revealedCategory && (
-                      <div className="text-xs text-ink-soft mt-2">
-                        หมวด: {revealedCategory}
-                      </div>
+                  <button
+                    type="button"
+                    data-hold-peek="true"
+                    onPointerDown={startHoldPeek}
+                    onPointerUp={endHoldPeek}
+                    onPointerCancel={endHoldPeek}
+                    onPointerLeave={endHoldPeek}
+                    onClick={() => {
+                      if (!holdingPeek) triggerTapPeek();
+                    }}
+                    aria-label={
+                      isCardOpen
+                        ? "คำลับเปิดอยู่"
+                        : "กดค้างหรือแตะเพื่อแอบดูคำลับ"
+                    }
+                    className={`w-full max-w-md mx-auto p-6 text-center cursor-pointer select-none transition ${
+                      isCardOpen ? "ib-card" : "ib-card-dark"
+                    }`}
+                  >
+                    {isCardOpen ? (
+                      <>
+                        <div className="ib-card-kicker">THEME CARD • คำลับ</div>
+                        <div className="ib-card-divider" />
+                        <div className="font-heading text-4xl font-extrabold leading-tight text-ink">
+                          {revealedWord}
+                        </div>
+                        {revealedCategory && (
+                          <div className="text-xs text-ink-soft mt-2">
+                            หมวด: {revealedCategory}
+                          </div>
+                        )}
+                      </>
+                    ) : (
+                      <>
+                        <EyeKeyholeIcon width={68} className="mx-auto mb-2 opacity-80" />
+                        <div className="ib-card-kicker">SECRET CARD</div>
+                        <div className="font-heading text-2xl font-extrabold mt-1">
+                          ???
+                        </div>
+                        <div className="text-xs text-ivory/55 mt-1">
+                          กดค้างเพื่อแอบดู (แตะสั้น 3 วิ)
+                        </div>
+                      </>
                     )}
-                  </div>
+                  </button>
                 ) : (
                   <button
                     type="button"
@@ -879,12 +924,12 @@ export function GameplayTabletop({
                     className="ib-card-dark p-6 text-center w-full max-w-md mx-auto cursor-pointer"
                   >
                     <EyeKeyholeIcon width={68} className="mx-auto mb-2 opacity-80" />
-                    <div className="ib-card-kicker">LOCKED • COMMONER</div>
+                    <div className="ib-card-kicker">SECRET CARD</div>
                     <div className="font-heading text-2xl font-extrabold mt-1">
                       ???
                     </div>
                     <div className="text-xs text-ivory/55 mt-1">
-                      ช่วยกันถามคำถามสดเพื่อหาคำลับ
+                      กดค้างเพื่อแอบดู (แตะสั้น 3 วิ)
                     </div>
                   </button>
                 )}
