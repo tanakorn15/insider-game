@@ -16,8 +16,8 @@ export default function GlobalError({
           alignItems: "center",
           justifyContent: "center",
           padding: 24,
-          background: "#16090C",
-          color: "#FAF6EE",
+          background: "#1F1B1A",
+          color: "#1C1917",
           fontFamily: "system-ui, -apple-system, sans-serif",
         }}
       >
@@ -26,32 +26,33 @@ export default function GlobalError({
             maxWidth: 420,
             width: "100%",
             padding: 24,
-            borderRadius: 16,
-            background: "rgba(32, 14, 18, 0.96)",
-            border: "1px solid rgba(217, 164, 65, 0.45)",
+            borderRadius: 2,
+            background: "#F5F0E6",
+            border: "2px solid #1C1917",
             textAlign: "center",
-            boxShadow: "0 16px 40px rgba(0,0,0,0.55)",
+            boxShadow: "5px 5px 0 #D93829, 0 20px 44px rgba(0,0,0,0.48)",
           }}
         >
           <p
             style={{
               margin: "0 0 8px",
               fontSize: 12,
+              fontWeight: 700,
               letterSpacing: 1.5,
-              color: "#D9A441",
+              color: "#D93829",
             }}
           >
             INSIDER • RECOVERY
           </p>
-          <h1 style={{ margin: "0 0 10px", fontSize: 20 }}>
+          <h1 style={{ margin: "0 0 10px", fontSize: 20, color: "#1C1917" }}>
             เกิดข้อผิดพลาดที่ไม่คาดคิด
           </h1>
           <p
             style={{
               margin: "0 0 20px",
               fontSize: 14,
-              lineHeight: 1.5,
-              color: "rgba(250, 246, 238, 0.78)",
+              lineHeight: 1.6,
+              color: "#6B6056",
             }}
           >
             กรุณากดรีเฟรชหน้าเว็บเพื่อเข้าสู่ระบบใหม่อีกครั้ง
@@ -63,12 +64,13 @@ export default function GlobalError({
               onClick={() => window.location.reload()}
               style={{
                 padding: "10px 18px",
-                borderRadius: 999,
-                border: "none",
-                background: "#D9A441",
-                color: "#16090C",
+                borderRadius: 2,
+                border: "2px solid #1C1917",
+                background: "#D93829",
+                color: "#FFFFFF",
                 fontWeight: 700,
                 cursor: "pointer",
+                boxShadow: "2px 2px 0 #1C1917",
               }}
             >
               รีเฟรชหน้าเว็บ
@@ -78,10 +80,11 @@ export default function GlobalError({
               onClick={() => reset()}
               style={{
                 padding: "10px 18px",
-                borderRadius: 999,
-                border: "1px solid rgba(250,246,238,0.28)",
+                borderRadius: 2,
+                border: "2px solid #1C1917",
                 background: "transparent",
-                color: "#FAF6EE",
+                color: "#1C1917",
+                fontWeight: 700,
                 cursor: "pointer",
               }}
             >

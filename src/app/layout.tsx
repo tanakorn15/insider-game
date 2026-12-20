@@ -1,10 +1,6 @@
 import type { Metadata } from "next";
 import {
-  Cinzel,
-  IBM_Plex_Mono,
   IBM_Plex_Sans_Thai,
-  JetBrains_Mono,
-  Playfair_Display,
   Prompt,
   Sarabun,
   Space_Mono,
@@ -19,7 +15,7 @@ const sansThai = IBM_Plex_Sans_Thai({
 
 const prompt = Prompt({
   subsets: ["thai", "latin"],
-  weight: ["500", "600", "700"],
+  weight: ["500", "600", "700", "800"],
   variable: "--font-heading",
 });
 
@@ -35,34 +31,10 @@ const spaceMono = Space_Mono({
   variable: "--font-space-mono",
 });
 
-const plexMono = IBM_Plex_Mono({
-  subsets: ["latin"],
-  weight: ["400", "500", "600", "700"],
-  variable: "--font-mono",
-});
-
-const jetbrainsMono = JetBrains_Mono({
-  subsets: ["latin"],
-  weight: ["500", "700"],
-  variable: "--font-jetbrains",
-});
-
-const cinzel = Cinzel({
-  subsets: ["latin"],
-  weight: ["600", "700"],
-  variable: "--font-display",
-});
-
-const playfair = Playfair_Display({
-  subsets: ["latin"],
-  weight: ["600", "700"],
-  variable: "--font-serif",
-});
-
 export const metadata: Metadata = {
-  title: "INSIDER — Digital Tabletop Briefing",
+  title: "INSIDER — Digital Tabletop Game",
   description:
-    "บอร์ดเกม Insider ออนไลน์สำหรับเล่นผ่าน Discord Voice — ไร้จอกลาง ในธีม Oink Velvet & Ivory",
+    "บอร์ดเกม Insider ออนไลน์สำหรับเล่นผ่านการคุยเสียง — สไตล์ Oink Pocket Print",
 };
 
 export default function RootLayout({
@@ -73,7 +45,7 @@ export default function RootLayout({
   return (
     <html
       lang="th"
-      className={`${sansThai.variable} ${prompt.variable} ${sarabun.variable} ${spaceMono.variable} ${plexMono.variable} ${jetbrainsMono.variable} ${cinzel.variable} ${playfair.variable}`}
+      className={`${sansThai.variable} ${prompt.variable} ${sarabun.variable} ${spaceMono.variable}`}
     >
       <body>
         <div className="matte-grain" aria-hidden="true" />

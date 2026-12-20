@@ -98,20 +98,20 @@ export function RoleCard3D({
                 height="148"
                 rx="2"
                 fill="none"
-                stroke="rgba(217,164,65,0.42)"
+                stroke="rgba(28,25,23,0.34)"
                 strokeWidth="1"
                 strokeDasharray="3 2"
               />
               <polygon
                 points="60,22 96,85 60,148 24,85"
                 fill="none"
-                stroke="rgba(217,164,65,0.28)"
+                stroke="rgba(245,240,230,0.42)"
                 strokeWidth="1"
               />
               <path
                 d="M 32 85 Q 60 62 88 85 Q 60 108 32 85 Z"
                 fill="none"
-                stroke="rgba(244,239,230,0.28)"
+                stroke="rgba(245,240,230,0.65)"
                 strokeWidth="1.2"
               />
               <circle
@@ -119,10 +119,10 @@ export function RoleCard3D({
                 cy="85"
                 r="8"
                 fill="none"
-                stroke="rgba(217,164,65,0.45)"
+                stroke="rgba(28,25,23,0.5)"
                 strokeWidth="1.2"
               />
-              <circle cx="60" cy="85" r="3" fill="rgba(217,164,65,0.5)" />
+              <circle cx="60" cy="85" r="3" fill="rgba(28,25,23,0.65)" />
             </svg>
             <span className="corner-pip mono">✦</span>
             <div className="back-emblem">

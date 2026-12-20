@@ -121,7 +121,7 @@ export function LobbyTabletop({
     QRCode.toDataURL(inviteUrl, {
       width: 220,
       margin: 1,
-      color: { dark: "#0A0A0C", light: "#F2EDE3" },
+      color: { dark: "#1C1917", light: "#F5F0E6" },
     })
       .then((data) => {
         if (active) setQrDataUrl(data);
@@ -238,12 +238,12 @@ export function LobbyTabletop({
         {/* Subtle Giant Hourglass Watermark */}
         <div className="ib-bg-hourglass" aria-hidden="true">
           <svg width="290" height="420" viewBox="0 0 200 300" fill="none">
-            <line x1="25" y1="20" x2="175" y2="20" stroke="#F2EDE3" strokeWidth="4" />
-            <line x1="25" y1="280" x2="175" y2="280" stroke="#F2EDE3" strokeWidth="4" />
-            <path d="M40 20 L160 20 L106 146 L94 146 Z" stroke="#F2EDE3" strokeWidth="3" />
-            <path d="M40 280 L160 280 L106 154 L94 154 Z" stroke="#F2EDE3" strokeWidth="3" />
-            <path d="M62 72 L138 72 L102 142 L98 142 Z" fill="#E31B2D" />
-            <path d="M54 276 L146 276 L100 226 Z" fill="#E31B2D" />
+            <line x1="25" y1="20" x2="175" y2="20" stroke="#F5F0E6" strokeWidth="4" />
+            <line x1="25" y1="280" x2="175" y2="280" stroke="#F5F0E6" strokeWidth="4" />
+            <path d="M40 20 L160 20 L106 146 L94 146 Z" stroke="#F5F0E6" strokeWidth="3" />
+            <path d="M40 280 L160 280 L106 154 L94 154 Z" stroke="#F5F0E6" strokeWidth="3" />
+            <path d="M62 72 L138 72 L102 142 L98 142 Z" fill="#D93829" />
+            <path d="M54 276 L146 276 L100 226 Z" fill="#D93829" />
           </svg>
         </div>
 
@@ -293,7 +293,7 @@ export function LobbyTabletop({
           {room.systemNotice && (
             <div
               role="status"
-              className="px-3 py-2 bg-[#131317] border border-ivory/25 border-l-4 border-l-crimson text-ivory text-xs font-semibold shrink-0"
+              className="px-3.5 py-2.5 bg-ivory text-ink border-2 border-ink border-l-4 border-l-crimson text-xs font-semibold shrink-0"
             >
               {room.systemNotice}
             </div>
@@ -303,7 +303,7 @@ export function LobbyTabletop({
             <div
               role="dialog"
               aria-label="โหวตเตะผู้เล่น"
-              className="px-3.5 py-2.5 bg-[#2B070C] border border-crimson text-ivory text-xs font-semibold flex flex-wrap items-center justify-between gap-2 shrink-0"
+              className="px-3.5 py-2.5 bg-[#3A1916] border-2 border-crimson text-ivory text-xs font-semibold flex flex-wrap items-center justify-between gap-2 shrink-0"
             >
               <span>
                 {activeKickVote.initiatedByName} เสนอโหวตเตะ{" "}
@@ -398,14 +398,14 @@ export function LobbyTabletop({
                     return (
                       <div key={player.id} className="ib-seat filled">
                         <div className="flex items-center gap-2 min-w-0">
-                          <span className="font-mono text-[11px] font-bold text-crimson-bright shrink-0">
+                          <span className="mono text-[11px] font-bold text-crimson shrink-0">
                             {String(seatNum).padStart(2, "0")}
                           </span>
                           <div className="min-w-0">
-                            <div className="truncate text-ivory leading-tight">
+                            <div className="truncate text-ink leading-tight">
                               {player.name}
                             </div>
-                            <div className="font-mono text-[9px] text-ivory/50 tracking-wider">
+                            <div className="mono text-[9px] text-ink-soft tracking-wider">
                               {sub}
                             </div>
                           </div>
@@ -416,7 +416,7 @@ export function LobbyTabletop({
                             type="button"
                             disabled={busyAction}
                             onClick={() => onAction("remove_bot", { targetId: player.id })}
-                            className="px-1.5 py-0.5 border border-ivory/20 hover:border-crimson text-ivory/70 text-[10px] font-mono shrink-0"
+                            className="px-1.5 py-0.5 border border-ink/30 hover:border-crimson hover:text-crimson text-ink-soft text-[10px] font-bold shrink-0"
                             title={`ลบ ${player.name}`}
                           >
                             ✕
@@ -466,14 +466,19 @@ export function LobbyTabletop({
               </div>
 
               {/* Clean 1-line Room Config Summary */}
-              <div className="text-center font-mono text-[10.5px] tracking-[0.14em] text-ivory/60">
-                {deckSummaryLabel} ({activeWordTotal} คำ) • ถาม {Math.round(timerSec / 60)}:00 • จับผิด{" "}
-                {phase2Mode === "elapsed" ? "เท่าเวลาทาย" : `${Math.round(phase2ConfigSec / 60)}:00`}{" "}
-                • โหวต {voteDurationSec}S
+              <div className="text-center font-body text-xs text-ivory/78">
+                {deckSummaryLabel} ({activeWordTotal} คำ) • ถาม{" "}
+                <span className="mono">{Math.round(timerSec / 60)}:00</span> • จับผิด{" "}
+                {phase2Mode === "elapsed" ? (
+                  "เท่าเวลาทาย"
+                ) : (
+                  <span className="mono">{Math.round(phase2ConfigSec / 60)}:00</span>
+                )}{" "}
+                • โหวต <span className="mono">{voteDurationSec}s</span>
               </div>
 
               {!isReady && (
-                <p className="text-center font-heading text-xs font-bold text-crimson-bright">
+                <p className="text-center font-heading text-xs font-bold text-ivory bg-crimson/25 border border-crimson/60 px-3 py-1.5 mx-auto">
                   ต้องการอีก {needed} คนเพื่อเริ่มเกม
                 </p>
               )}
@@ -559,19 +564,21 @@ export function LobbyTabletop({
             role="dialog"
             aria-label="ตั้งค่าโต๊ะเกม"
             onClick={(e) => e.stopPropagation()}
-            className="ib-card-dark w-full max-w-md max-h-[88dvh] overflow-y-auto p-5 flex flex-col gap-4"
+            className="op-paper w-full max-w-md max-h-[88dvh] overflow-y-auto p-5 flex flex-col gap-4"
           >
-            <div className="flex items-center justify-between border-b border-ivory/15 pb-3">
+            <div className="flex items-center justify-between border-b-2 border-ink pb-3">
               <div>
-                <div className="ib-card-kicker">SETTINGS // ROOM {room.code}</div>
-                <h2 className="font-heading text-lg font-bold text-white">
+                <div className="ib-card-kicker">
+                  ตั้งค่า • ห้อง <span className="mono">{room.code}</span>
+                </div>
+                <h2 className="font-heading text-lg font-extrabold text-ink">
                   ตั้งค่าโต๊ะเกม
                 </h2>
               </div>
               <button
                 type="button"
                 onClick={() => setLobbyMenuOpen(false)}
-                className="ib-nav-btn"
+                className="ib-nav-btn ib-nav-btn--paper"
                 aria-label="ปิดตั้งค่า"
               >
                 ✕
@@ -585,7 +592,7 @@ export function LobbyTabletop({
                   หมวดคำศัพท์ ({activeWordTotal} คำ • เลือกได้หลายหมวด)
                 </span>
                 {!isHost ? (
-                  <span className="font-mono text-[10px] text-ivory/50">
+                  <span className="font-body text-[11px] font-semibold text-ink-soft">
                     HOST เป็นผู้เลือก
                   </span>
                 ) : (
@@ -599,10 +606,10 @@ export function LobbyTabletop({
                         decks: [...SPECIFIC_DECK_IDS],
                       });
                     }}
-                    className={`font-mono text-[10px] px-2 py-0.5 border transition disabled:opacity-50 ${
+                    className={`font-heading text-[11px] font-bold px-2.5 py-0.5 border-2 transition disabled:opacity-50 ${
                       allDecksSelected
-                        ? "border-crimson bg-crimson text-white"
-                        : "border-ivory/25 text-ivory/75 hover:border-crimson"
+                        ? "border-ink bg-crimson text-white"
+                        : "border-ink/40 text-ink hover:border-ink"
                     }`}
                   >
                     เลือกทั้งหมด
@@ -619,10 +626,10 @@ export function LobbyTabletop({
                       aria-pressed={selected}
                       disabled={!isHost || busyAction}
                       onClick={() => toggleLobbyDeck(d.id)}
-                      className={`px-3 py-2 text-left border flex items-center justify-between text-xs font-heading font-bold transition disabled:opacity-50 ${
+                      className={`px-3 py-2 text-left border-2 flex items-center justify-between text-xs font-heading font-bold transition disabled:opacity-55 ${
                         selected
-                          ? "bg-crimson border-crimson text-white"
-                          : "bg-black border-ivory/15 text-ivory hover:border-crimson/60"
+                          ? "bg-ink border-ink text-ivory shadow-[2px_2px_0_#D93829]"
+                          : "bg-white border-ink/35 text-ink hover:border-ink"
                       }`}
                     >
                       <span>
@@ -630,7 +637,7 @@ export function LobbyTabletop({
                         {d.name}{" "}
                         <span className="font-normal opacity-75">({getDeckCount(d.id)})</span>
                       </span>
-                      <span className="font-mono text-[10px] opacity-80">{d.desc}</span>
+                      <span className="font-body text-[11px] font-normal opacity-80">{d.desc}</span>
                     </button>
                   );
                 })}
@@ -638,7 +645,7 @@ export function LobbyTabletop({
             </div>
 
             {/* Timers & Master Mode */}
-            <div className="flex flex-col gap-2.5 border-t border-ivory/15 pt-3">
+            <div className="flex flex-col gap-3 border-t border-ink/15 pt-3">
               <div>
                 <span className="ib-card-kicker block mb-1">เวลาทายคำ (Phase 1)</span>
                 <div className="grid grid-cols-3 gap-1.5">
@@ -652,10 +659,10 @@ export function LobbyTabletop({
                       type="button"
                       disabled={!isHost || busyAction}
                       onClick={() => onAction("set_settings", { phase1DurationSec: opt.sec })}
-                      className={`py-2 font-mono text-xs font-bold border disabled:opacity-50 ${
+                      className={`py-2 mono text-xs font-bold border-2 disabled:opacity-55 ${
                         timerSec === opt.sec
-                          ? "bg-crimson border-crimson text-white"
-                          : "bg-black border-ivory/15 text-ivory"
+                          ? "bg-crimson border-ink text-white"
+                          : "bg-white border-ink/35 text-ink hover:border-ink"
                       }`}
                     >
                       {opt.label}
@@ -671,10 +678,10 @@ export function LobbyTabletop({
                     type="button"
                     disabled={!isHost || busyAction}
                     onClick={() => onAction("set_settings", { phase2Mode: "fixed", phase2ConfigSec: 180 })}
-                    className={`py-2 text-xs font-heading font-bold border disabled:opacity-50 ${
+                    className={`py-2 text-xs font-heading font-bold border-2 disabled:opacity-55 ${
                       phase2Mode === "fixed"
-                        ? "bg-crimson border-crimson text-white"
-                        : "bg-black border-ivory/15 text-ivory"
+                        ? "bg-crimson border-ink text-white"
+                        : "bg-white border-ink/35 text-ink hover:border-ink"
                     }`}
                   >
                     กำหนดคงที่ ({Math.round(phase2ConfigSec / 60)}:00)
@@ -683,10 +690,10 @@ export function LobbyTabletop({
                     type="button"
                     disabled={!isHost || busyAction}
                     onClick={() => onAction("set_settings", { phase2Mode: "elapsed" })}
-                    className={`py-2 text-xs font-heading font-bold border disabled:opacity-50 ${
+                    className={`py-2 text-xs font-heading font-bold border-2 disabled:opacity-55 ${
                       phase2Mode === "elapsed"
-                        ? "bg-crimson border-crimson text-white"
-                        : "bg-black border-ivory/15 text-ivory"
+                        ? "bg-crimson border-ink text-white"
+                        : "bg-white border-ink/35 text-ink hover:border-ink"
                     }`}
                   >
                     เท่าเวลาทาย
@@ -703,10 +710,10 @@ export function LobbyTabletop({
                       type="button"
                       disabled={!isHost || busyAction}
                       onClick={() => onAction("set_settings", { voteDurationSec: sec })}
-                      className={`py-2 font-mono text-xs font-bold border disabled:opacity-50 ${
+                      className={`py-2 mono text-xs font-bold border-2 disabled:opacity-55 ${
                         voteDurationSec === sec
-                          ? "bg-crimson border-crimson text-white"
-                          : "bg-black border-ivory/15 text-ivory"
+                          ? "bg-crimson border-ink text-white"
+                          : "bg-white border-ink/35 text-ink hover:border-ink"
                       }`}
                     >
                       {sec}s
@@ -722,10 +729,10 @@ export function LobbyTabletop({
                     type="button"
                     disabled={!isHost || busyAction}
                     onClick={() => onAction("set_settings", { masterMode: "rotate" })}
-                    className={`py-2 text-xs font-heading font-bold border disabled:opacity-50 ${
+                    className={`py-2 text-xs font-heading font-bold border-2 disabled:opacity-55 ${
                       masterMode === "rotate"
-                        ? "bg-crimson border-crimson text-white"
-                        : "bg-black border-ivory/15 text-ivory"
+                        ? "bg-crimson border-ink text-white"
+                        : "bg-white border-ink/35 text-ink hover:border-ink"
                     }`}
                   >
                     วนตามที่นั่ง
@@ -734,10 +741,10 @@ export function LobbyTabletop({
                     type="button"
                     disabled={!isHost || busyAction}
                     onClick={() => onAction("set_settings", { masterMode: "random" })}
-                    className={`py-2 text-xs font-heading font-bold border disabled:opacity-50 ${
+                    className={`py-2 text-xs font-heading font-bold border-2 disabled:opacity-55 ${
                       masterMode === "random"
-                        ? "bg-crimson border-crimson text-white"
-                        : "bg-black border-ivory/15 text-ivory"
+                        ? "bg-crimson border-ink text-white"
+                        : "bg-white border-ink/35 text-ink hover:border-ink"
                     }`}
                   >
                     สุ่มจากคนในโต๊ะ
@@ -748,7 +755,7 @@ export function LobbyTabletop({
 
             {/* Host Seat & Bot Controls */}
             {isHost && (
-              <div className="border-t border-ivory/15 pt-3 flex flex-col gap-2">
+              <div className="border-t border-ink/15 pt-3 flex flex-col gap-2">
                 <div className="flex items-center justify-between">
                   <span className="ib-card-kicker">จัดการผู้เล่น & บอท</span>
                   {playerCount < 8 && (
@@ -756,7 +763,7 @@ export function LobbyTabletop({
                       type="button"
                       disabled={busyAction}
                       onClick={() => onAction("add_bot")}
-                      className="px-2.5 py-1 bg-crimson text-white text-xs font-heading font-bold"
+                      className="px-2.5 py-1 bg-crimson border-2 border-ink text-white text-xs font-heading font-bold"
                     >
                       + เพิ่มบอท
                     </button>
@@ -773,7 +780,7 @@ export function LobbyTabletop({
                     return (
                       <div
                         key={p.id}
-                        className="flex items-center justify-between gap-2 bg-black border border-ivory/15 px-2.5 py-1.5 text-xs"
+                        className="flex items-center justify-between gap-2 bg-white border border-ink/25 px-2.5 py-1.5 text-xs text-ink"
                       >
                         <span className="font-heading font-bold truncate">
                           {idx + 1}. {p.name}
@@ -788,7 +795,7 @@ export function LobbyTabletop({
                                 onAction("move_seat", { targetId: p.id, direction: -1 })
                               }
                               aria-label={`เลื่อนที่นั่ง ${p.name} ขึ้น`}
-                              className="px-2 py-1 border border-ivory/20 font-mono"
+                              className="px-2 py-1 border border-ink/30 text-ink font-bold hover:bg-ivory-mid"
                             >
                               ↑
                             </button>
@@ -801,7 +808,7 @@ export function LobbyTabletop({
                                 onAction("move_seat", { targetId: p.id, direction: 1 })
                               }
                               aria-label={`เลื่อนที่นั่ง ${p.name} ลง`}
-                              className="px-2 py-1 border border-ivory/20 font-mono"
+                              className="px-2 py-1 border border-ink/30 text-ink font-bold hover:bg-ivory-mid"
                             >
                               ↓
                             </button>
@@ -812,7 +819,7 @@ export function LobbyTabletop({
                               disabled={busyAction}
                               onClick={() => onAction("transfer_host", { targetId: p.id })}
                               title={`โอนสิทธิ์ Host ให้ ${p.name}`}
-                              className="px-2 py-1 border border-ivory/20 text-[10px]"
+                              className="px-2 py-1 border border-ink/30 text-ink text-[10px] font-bold hover:bg-ivory-mid"
                             >
                               โอน Host
                             </button>
@@ -822,7 +829,7 @@ export function LobbyTabletop({
                               type="button"
                               disabled={busyAction}
                               onClick={() => onAction("remove_bot", { targetId: p.id })}
-                              className="px-2 py-1 border border-crimson/60 text-crimson-bright font-bold"
+                              className="px-2 py-1 border border-crimson text-crimson font-bold hover:bg-[#FDECEA]"
                             >
                               ลบ
                             </button>
@@ -833,7 +840,7 @@ export function LobbyTabletop({
                                 type="button"
                                 disabled={busyAction || !kickCheck.ok}
                                 onClick={() => onAction("start_kick_vote", { targetId: p.id })}
-                                className="px-2 py-1 border border-ivory/20 text-ivory/70 disabled:opacity-40"
+                                className="px-2 py-1 border border-ink/30 text-ink-soft disabled:opacity-40"
                               >
                                 เตะ
                               </button>
@@ -848,15 +855,15 @@ export function LobbyTabletop({
             )}
 
             {/* Sound, Voice, Haptics, Table Audio, Training */}
-            <div className="border-t border-ivory/15 pt-3 flex flex-col gap-1.5">
+            <div className="border-t border-ink/15 pt-3 flex flex-col gap-1.5">
               <span className="ib-card-kicker mb-1">เสียง & การแจ้งเตือน</span>
               <button
                 type="button"
                 onClick={onToggleSound}
-                className="px-3 py-2 bg-black border border-ivory/15 flex justify-between text-xs font-heading font-bold"
+                className="px-3 py-2 bg-white border border-ink/25 text-ink flex justify-between text-xs font-heading font-bold"
               >
                 <span>เสียงเอฟเฟกต์ (SFX)</span>
-                <span className={soundEnabled ? "text-crimson-bright" : "text-ivory/40"}>
+                <span className={`mono ${soundEnabled ? "text-crimson" : "text-ink-soft"}`}>
                   {soundEnabled ? "ON" : "OFF"}
                 </span>
               </button>
@@ -866,20 +873,20 @@ export function LobbyTabletop({
                   unlockAudio();
                   if (onToggleVoice) onToggleVoice();
                 }}
-                className="px-3 py-2 bg-black border border-ivory/15 flex justify-between text-xs font-heading font-bold"
+                className="px-3 py-2 bg-white border border-ink/25 text-ink flex justify-between text-xs font-heading font-bold"
               >
                 <span>เสียงพูดประกาศ (TTS)</span>
-                <span className={voiceEnabled ? "text-crimson-bright" : "text-ivory/40"}>
+                <span className={`mono ${voiceEnabled ? "text-crimson" : "text-ink-soft"}`}>
                   {voiceEnabled ? "ON" : "OFF"}
                 </span>
               </button>
               {voiceStatus.available && voiceStatus.voiceName && (
-                <div className="flex items-center justify-between text-[10.5px] text-ivory/55 px-1">
+                <div className="flex items-center justify-between text-[11px] text-ink-soft px-1">
                   <span>พบเสียงไทย: {voiceStatus.voiceName}</span>
                   <button
                     type="button"
                     onClick={() => speakThaiAnnouncement("ทดสอบเสียงภาษาไทยครับ", true)}
-                    className="underline text-ivory/80"
+                    className="underline text-ink font-semibold"
                   >
                     ทดสอบเสียง
                   </button>
@@ -888,30 +895,30 @@ export function LobbyTabletop({
               <button
                 type="button"
                 onClick={onToggleHaptics}
-                className="px-3 py-2 bg-black border border-ivory/15 flex justify-between text-xs font-heading font-bold"
+                className="px-3 py-2 bg-white border border-ink/25 text-ink flex justify-between text-xs font-heading font-bold"
               >
                 <span>สั่นเตือนเวลา</span>
-                <span className={hapticsEnabled ? "text-crimson-bright" : "text-ivory/40"}>
+                <span className={`mono ${hapticsEnabled ? "text-crimson" : "text-ink-soft"}`}>
                   {hapticsEnabled ? "ON" : "OFF"}
                 </span>
               </button>
               <button
                 type="button"
                 onClick={onToggleTableAudio}
-                className="px-3 py-2 bg-black border border-ivory/15 flex justify-between text-xs font-heading font-bold"
+                className="px-3 py-2 bg-white border border-ink/25 text-ink flex justify-between text-xs font-heading font-bold"
               >
                 <span>โหมดเสียงวงโต๊ะ (ดังเฉพาะ Host/Master)</span>
-                <span className={tableAudioOnly ? "text-crimson-bright" : "text-ivory/40"}>
+                <span className={`mono ${tableAudioOnly ? "text-crimson" : "text-ink-soft"}`}>
                   {tableAudioOnly ? "ON" : "OFF"}
                 </span>
               </button>
               <button
                 type="button"
                 onClick={onToggleTraining}
-                className="px-3 py-2 bg-black border border-ivory/15 flex justify-between text-xs font-heading font-bold"
+                className="px-3 py-2 bg-white border border-ink/25 text-ink flex justify-between text-xs font-heading font-bold"
               >
                 <span>โหมดฝึกสอน</span>
-                <span className={trainingEnabled ? "text-crimson-bright" : "text-ivory/40"}>
+                <span className={`mono ${trainingEnabled ? "text-crimson" : "text-ink-soft"}`}>
                   {trainingEnabled ? "ON" : "OFF"}
                 </span>
               </button>
@@ -924,14 +931,14 @@ export function LobbyTabletop({
                   setLobbyMenuOpen(false);
                   setRulesOpen(true);
                 }}
-                className="flex-1 ib-nav-btn"
+                className="flex-1 py-2.5 bg-ink text-ivory border-2 border-ink font-heading text-xs font-bold"
               >
                 กติกาเกม
               </button>
               <button
                 type="button"
                 onClick={onLeaveLobby}
-                className="flex-1 ib-nav-btn border-crimson/60 text-crimson-bright"
+                className="flex-1 py-2.5 bg-white border-2 border-crimson text-crimson font-heading text-xs font-bold"
               >
                 ออกจากห้อง
               </button>

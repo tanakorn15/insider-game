@@ -141,10 +141,10 @@ export function SoftSpotlight({
           y={box.y}
           width={box.w}
           height={box.h}
-          rx="14"
-          ry="14"
+          rx="4"
+          ry="4"
           fill="none"
-          stroke="#F2CB78"
+          stroke="#F5F0E6"
           strokeWidth="2.5"
           className="spotlight-ring-glow"
         />
@@ -157,30 +157,30 @@ export function SoftSpotlight({
           top: `${box.cardTop}px`,
           width: `${box.cardWidth}px`,
         }}
-        className="pointer-events-auto fixed rounded-2xl bg-gradient-to-b from-[#FAF6EE] to-[#EDE5D6] text-ink border-2 border-brass shadow-[0_18px_42px_rgba(0,0,0,0.82)] p-3.5 transition-[top,left] duration-150"
+        className="pointer-events-auto fixed op-paper p-3.5 transition-[top,left] duration-150"
       >
         <div
           style={{
             left: `${box.caretLeft}px`,
-            top: box.placeBelow ? "-6px" : "auto",
-            bottom: box.placeBelow ? "auto" : "-6px",
+            top: box.placeBelow ? "-7px" : "auto",
+            bottom: box.placeBelow ? "auto" : "-7px",
             transform: box.placeBelow ? "rotate(45deg)" : "rotate(225deg)",
           }}
-          className="pointer-events-none absolute w-3 h-3 bg-[#FAF6EE] border-t-2 border-l-2 border-brass"
+          className="pointer-events-none absolute w-3 h-3 bg-ivory border-t-2 border-l-2 border-ink"
         />
-        <div className="flex items-center justify-between gap-2 mb-1">
-          <span className="px-2 py-0.5 rounded-md bg-[#230E12] text-brass-light font-mono text-[10px] font-bold">
-            🎓 {step.badge}
+        <div className="flex items-center justify-between gap-2 mb-1.5">
+          <span className="px-2 py-0.5 bg-crimson text-white font-heading text-[11px] font-bold">
+            {step.badge}
           </span>
           <button
             type="button"
             onClick={onDismiss}
-            className="min-h-[32px] px-2.5 rounded-md bg-ink/10 hover:bg-ink/20 text-ink-soft font-heading text-xs font-bold"
+            className="min-h-[32px] px-2.5 border border-ink/30 bg-white hover:bg-ivory-mid text-ink-soft font-heading text-xs font-bold"
           >
             ซ่อน
           </button>
         </div>
-        <h4 className="font-heading text-sm font-bold text-ink leading-snug">
+        <h4 className="font-heading text-sm font-extrabold text-ink leading-snug">
           {step.title}
         </h4>
         <p className="text-xs text-ink-soft mt-1 leading-relaxed">{step.desc}</p>
@@ -188,7 +188,7 @@ export function SoftSpotlight({
           <button
             type="button"
             onClick={onOptOut}
-            className="min-h-[36px] px-2 rounded-lg font-heading text-xs font-semibold text-crimson hover:bg-crimson/10"
+            className="min-h-[36px] px-2 font-heading text-xs font-semibold text-crimson hover:underline"
           >
             ไม่ต้องสอนอีก
           </button>
@@ -196,7 +196,7 @@ export function SoftSpotlight({
             <button
               type="button"
               onClick={onNext}
-              className="min-h-[36px] px-3.5 rounded-lg bg-[#230E12] text-brass-light border border-brass/50 font-heading text-xs font-bold shadow"
+              className="min-h-[36px] px-3.5 bg-ink text-ivory border-2 border-ink font-heading text-xs font-bold"
             >
               ถัดไป →
             </button>
@@ -204,7 +204,7 @@ export function SoftSpotlight({
             <button
               type="button"
               onClick={onDismiss}
-              className="min-h-[36px] px-3.5 rounded-lg bg-[#230E12] text-brass-light border border-brass/50 font-heading text-xs font-bold shadow"
+              className="min-h-[36px] px-3.5 bg-crimson text-white border-2 border-ink font-heading text-xs font-bold"
             >
               เข้าใจแล้ว
             </button>

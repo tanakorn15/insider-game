@@ -72,7 +72,7 @@ describe("Overlays & RoomPage UX/UI", () => {
     snapshotErrCb = null;
   });
 
-  it("renders RulesModal with updated single-vote and Master reveal rules and closes on button click", async () => {
+  it("renders 5-page RulesModal booklet starting at P.01, supports flipping to P.05 vote rules, and closes", async () => {
     const user = userEvent.setup();
     const onClose = vi.fn();
 
@@ -81,8 +81,27 @@ describe("Overlays & RoomPage UX/UI", () => {
 
     rerender(<RulesModal open={true} onClose={onClose} />);
     const dialog = screen.getByRole("dialog", { name: "กติกาเกม INSIDER" });
+    expect(dialog).toHaveTextContent("P.01 / 05");
+    expect(dialog).toHaveTextContent(/เป้าหมายของเกม/i);
+
+    // Flip to Page 2 and test interactive role card flip
+    await user.click(screen.getByRole("button", { name: /หน้าถัดไป/i }));
+    expect(dialog).toHaveTextContent("P.02 / 05");
+    const masterCard = screen.getByRole("button", { name: /การ์ดบทบาท MASTER/i });
+    expect(masterCard).toHaveAttribute("aria-pressed", "false");
+    await user.click(masterCard);
+    expect(masterCard).toHaveAttribute("aria-pressed", "true");
+
+    // Jump straight to P.05 vote rules
+    await user.click(screen.getByRole("button", { name: /ข้ามไปหน้าโหวต/i }));
+    expect(dialog).toHaveTextContent("P.05 / 05");
     expect(dialog).toHaveTextContent(/ฝ่าย Insider ชนะทันที/i);
     expect(dialog).toHaveTextContent(/Master กดตรวจผู้ถูกโหวต/i);
+
+    // Reopen always resets to P.01
+    rerender(<RulesModal open={false} onClose={onClose} />);
+    rerender(<RulesModal open={true} onClose={onClose} />);
+    expect(screen.getByRole("dialog", { name: "กติกาเกม INSIDER" })).toHaveTextContent("P.01 / 05");
 
     await user.click(screen.getByRole("button", { name: "ปิดกติกา" }));
     expect(onClose).toHaveBeenCalledTimes(1);

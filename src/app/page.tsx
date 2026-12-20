@@ -275,12 +275,12 @@ export default function HomePage() {
         {/* Subtle Giant Hourglass Watermark */}
         <div className="ib-bg-hourglass" aria-hidden="true">
           <svg width="290" height="420" viewBox="0 0 200 300" fill="none">
-            <line x1="25" y1="20" x2="175" y2="20" stroke="#F2EDE3" strokeWidth="4" />
-            <line x1="25" y1="280" x2="175" y2="280" stroke="#F2EDE3" strokeWidth="4" />
-            <path d="M40 20 L160 20 L106 146 L94 146 Z" stroke="#F2EDE3" strokeWidth="3" />
-            <path d="M40 280 L160 280 L106 154 L94 154 Z" stroke="#F2EDE3" strokeWidth="3" />
-            <path d="M62 72 L138 72 L102 142 L98 142 Z" fill="#E31B2D" />
-            <path d="M54 276 L146 276 L100 226 Z" fill="#E31B2D" />
+            <line x1="25" y1="20" x2="175" y2="20" stroke="#F5F0E6" strokeWidth="4" />
+            <line x1="25" y1="280" x2="175" y2="280" stroke="#F5F0E6" strokeWidth="4" />
+            <path d="M40 20 L160 20 L106 146 L94 146 Z" stroke="#F5F0E6" strokeWidth="3" />
+            <path d="M40 280 L160 280 L106 154 L94 154 Z" stroke="#F5F0E6" strokeWidth="3" />
+            <path d="M62 72 L138 72 L102 142 L98 142 Z" fill="#D93829" />
+            <path d="M54 276 L146 276 L100 226 Z" fill="#D93829" />
           </svg>
         </div>
 
@@ -289,7 +289,7 @@ export default function HomePage() {
           <header className="ib-topbar">
             <button
               type="button"
-              className="ib-nav-btn"
+              className="ib-nav-btn mono"
               onClick={toggleSound}
               aria-label={soundEnabled ? "ปิดเสียงเอฟเฟกต์" : "เปิดเสียงเอฟเฟกต์"}
               title="เปิด/ปิดเสียงเอฟเฟกต์"
@@ -297,11 +297,11 @@ export default function HomePage() {
               {soundEnabled ? "SFX ON" : "SFX OFF"}
             </button>
             <span className="ib-top-title">
-              <b>INSIDER</b> // BLACK EDITION
+              INSIDER
             </span>
             <button
               type="button"
-              className="ib-nav-btn"
+              className="ib-nav-btn ib-nav-btn--paper"
               onClick={() => {
                 playTactileSound("card", soundEnabled);
                 setRulesOpen(true);
@@ -312,14 +312,14 @@ export default function HomePage() {
             </button>
           </header>
 
-          {/* Main 1:1 Mockup Split */}
+          {/* Main Game Box & Table Entry Slip */}
           <main className="ib-split">
             <div className="flex flex-col items-center text-center py-2">
-              <EyeKeyholeIcon width={104} className="mb-2" />
+              <EyeKeyholeIcon width={104} className="mb-3" />
               <h1 className="ib-brand-title">
                 IN<span>SI</span>DER
               </h1>
-              <p className="font-mono text-[10px] tracking-[0.22em] text-ivory/55 mt-2">
+              <p className="font-body text-sm text-ivory/80 mt-2.5">
                 ใครกำลังชักใยคำตอบอยู่ในวงนี้?
               </p>
 
@@ -327,14 +327,23 @@ export default function HomePage() {
                 <button
                   type="button"
                   onClick={() => router.push(`/room/${lastRoomCode}`)}
-                  className="mt-5 px-4 py-2 border border-ivory/25 hover:border-crimson bg-black/45 font-mono text-[11px] tracking-[0.12em] text-ivory transition"
+                  className="mt-5 px-4 py-2.5 border border-ivory/35 hover:border-ivory bg-felt-edge/70 font-heading text-xs font-bold text-ivory transition"
                 >
-                  กลับเข้าวงล่าสุด ({lastRoomCode}) →
+                  กลับเข้าวงล่าสุด (<span className="mono">{lastRoomCode}</span>) →
                 </button>
               )}
             </div>
 
-            <div className="ib-card-dark p-5 flex flex-col gap-3.5 w-full max-w-md mx-auto">
+            <div className="op-slip p-5 sm:p-6 flex flex-col gap-4 w-full max-w-md mx-auto md:-rotate-[0.6deg]">
+              <div className="flex items-baseline justify-between border-b-2 border-ink pb-2">
+                <span className="font-heading text-sm font-extrabold text-ink">
+                  ลงชื่อเข้าวง
+                </span>
+                <span className="mono text-[11px] font-bold tracking-wider text-crimson">
+                  TABLE ENTRY
+                </span>
+              </div>
+
               <div className="ib-tabs" role="tablist" aria-label="โหมดเข้าห้อง">
                 <button
                   type="button"
@@ -369,7 +378,7 @@ export default function HomePage() {
               <div>
                 <label
                   htmlFor="homeNickname"
-                  className="ib-card-kicker block mb-1.5"
+                  className="font-heading text-xs font-bold text-ink-soft block mb-1"
                 >
                   ชื่อเล่นของคุณในวง
                 </label>
@@ -378,7 +387,7 @@ export default function HomePage() {
                   id="homeNickname"
                   type="text"
                   maxLength={20}
-                  className="ib-input"
+                  className="op-line-input"
                   placeholder="เช่น มายด์, ต้น, แพรว..."
                   value={playerName}
                   onChange={(e) => {
@@ -393,7 +402,7 @@ export default function HomePage() {
                   }}
                 />
                 {nicknameError && (
-                  <p role="alert" className="text-xs text-crimson-bright font-semibold mt-1.5">
+                  <p role="alert" className="text-xs text-crimson-dark font-semibold mt-1.5">
                     {nicknameError}
                   </p>
                 )}
@@ -401,7 +410,9 @@ export default function HomePage() {
 
               {activeTab === "join" ? (
                 <div>
-                  <span className="ib-card-kicker block mb-1.5">TABLE CODE</span>
+                  <span className="font-heading text-xs font-bold text-ink-soft block mb-1.5">
+                    รหัสห้อง 4 หลัก
+                  </span>
                   <div className="grid grid-cols-4 gap-2">
                     {codeChars.map((ch, idx) => (
                       <input
@@ -424,16 +435,16 @@ export default function HomePage() {
                     ))}
                   </div>
                   {codeError && (
-                    <p role="alert" className="text-xs text-crimson-bright font-semibold mt-1.5">
+                    <p role="alert" className="text-xs text-crimson-dark font-semibold mt-1.5">
                       {codeError}
                     </p>
                   )}
                 </div>
               ) : (
-                <div className="border-t border-ivory/15 pt-3">
-                  <div className="flex items-center justify-between gap-2 mb-1.5">
-                    <span className="ib-card-kicker">
-                      สำรับคำศัพท์ ({getWordCountForDecks(selectedDecks)} คำ)
+                <div className="border-t border-ink/15 pt-3.5">
+                  <div className="flex items-center justify-between gap-2 mb-2">
+                    <span className="font-heading text-xs font-bold text-ink">
+                      เลือกกองการ์ดคำศัพท์ ({getWordCountForDecks(selectedDecks)} คำ)
                     </span>
                     <button
                       type="button"
@@ -441,50 +452,62 @@ export default function HomePage() {
                         setSelectedDecks([...SPECIFIC_DECK_IDS]);
                         playTactileSound("card", soundEnabled);
                       }}
-                      className={`font-mono text-[10px] px-2 py-0.5 border transition ${
+                      className={`font-heading text-xs font-bold px-2.5 py-1 border-2 transition ${
                         selectedDecks.length === SPECIFIC_DECK_IDS.length
-                          ? "border-crimson bg-crimson text-white"
-                          : "border-ivory/25 text-ivory/75 hover:border-crimson"
+                          ? "border-ink bg-crimson text-white"
+                          : "border-ink/40 text-ink hover:border-ink"
                       }`}
                     >
-                      เลือกทั้งหมด
+                      ทั้งหมด
                     </button>
                   </div>
                   <div
-                    className="grid grid-cols-2 gap-1.5"
+                    className="grid grid-cols-2 gap-2"
                     role="group"
                     aria-label="เลือกหมวดคำศัพท์"
                   >
-                    {DECK_OPTIONS.map((opt) => {
+                    {DECK_OPTIONS.map((opt, idx) => {
                       const active = selectedDecks.includes(opt.id);
+                      const deckNum = String(idx + 1).padStart(2, "0");
                       return (
                         <button
                           key={opt.id}
                           type="button"
                           aria-pressed={active}
                           onClick={() => toggleDeck(opt.id)}
-                          className={`px-2.5 py-2 text-left border text-xs font-heading font-bold transition ${
+                          className={`px-3 py-2 text-left border-2 transition ${
                             active
-                              ? "bg-crimson border-crimson text-white"
-                              : "bg-black border-ivory/15 text-ivory/75 hover:border-crimson/60"
+                              ? "bg-ink border-ink text-ivory shadow-[2px_2px_0_#D93829]"
+                              : "bg-white border-ink text-ink shadow-[2px_2px_0_#D8CFC0] hover:bg-ivory-mid"
                           }`}
                         >
-                          <span className="block truncate">{opt.name}</span>
-                          <span className="block font-mono text-[10px] font-normal opacity-80">
-                            {getDeckCount(opt.id)} คำ
+                          <span className="flex items-center justify-between gap-1">
+                            <span
+                              className={`mono text-[10px] font-bold ${
+                                active ? "text-crimson-bright" : "text-ink-soft"
+                              }`}
+                            >
+                              {deckNum}
+                            </span>
+                            <span className="mono text-[10px] opacity-75">
+                              {getDeckCount(opt.id)}
+                            </span>
+                          </span>
+                          <span className="block font-heading text-xs font-bold truncate mt-0.5">
+                            {opt.name}
                           </span>
                         </button>
                       );
                     })}
                   </div>
-                  <p className="font-mono text-[10px] text-ivory/55 mt-1.5">
+                  <p className="font-body text-xs text-ink-soft mt-2">
                     ที่เลือก: {formatDeckSummary("all", selectedDecks)}
                   </p>
                 </div>
               )}
 
               {apiError && (
-                <p role="alert" className="text-xs text-crimson-bright font-semibold bg-crimson/15 border border-crimson/50 px-3 py-2">
+                <p role="alert" className="text-xs text-crimson-dark font-semibold bg-[#FDECEA] border border-crimson px-3 py-2">
                   {apiError}
                 </p>
               )}

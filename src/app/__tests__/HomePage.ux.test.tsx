@@ -24,11 +24,11 @@ describe("HomePage UX/UI — Insider Black Onboarding, Create & Join Flow", () =
     window.history.replaceState({}, "", "/");
   });
 
-  it("renders Insider Black brand hero and toggles RulesModal & SFX", async () => {
+  it("renders Oink Pocket Print brand hero and toggles RulesModal & SFX", async () => {
     const user = userEvent.setup();
     render(<HomePage />);
 
-    expect(screen.getByText(/BLACK EDITION/i)).toBeInTheDocument();
+    expect(screen.getByText("INSIDER")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /ปิดเสียงเอฟเฟกต์/i })).toHaveTextContent("SFX ON");
 
     await user.click(screen.getByRole("button", { name: /ปิดเสียงเอฟเฟกต์/i }));

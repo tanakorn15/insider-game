@@ -991,16 +991,16 @@ export default function RoomPage() {
           alignItems: "center",
           gap: 10,
           padding: "6px 14px",
-          borderRadius: 999,
+          borderRadius: 2,
           background:
             connectionStatus === "offline"
-              ? "rgba(120, 20, 28, 0.94)"
-              : "rgba(38, 28, 12, 0.94)",
+              ? "#A9271B"
+              : "#2A2321",
           border:
             connectionStatus === "offline"
-              ? "1px solid rgba(255, 110, 120, 0.65)"
-              : "1px solid rgba(217, 164, 65, 0.65)",
-          color: "#FAF6EE",
+              ? "1.5px solid #F5F0E6"
+              : "1.5px solid #D93829",
+          color: "#F5F0E6",
           fontSize: 12,
           boxShadow: "0 6px 20px rgba(0,0,0,0.45)",
           whiteSpace: "nowrap",
@@ -1046,7 +1046,7 @@ export default function RoomPage() {
               </div>
             </header>
             <div className="lobby-bottom-pack">
-              <div className="error-banner" style={{ borderColor: "#D9A441", background: "rgba(217,164,65,0.12)", color: "#F2CB78" }}>
+              <div className="error-banner" style={{ borderColor: "#1C1917", background: "#FFFFFF", color: "#1C1917" }}>
                 ผู้เล่นในวงตอนนี้: {room.players.length}/8 คน • สถานะ: {room.status}
               </div>
               <button
@@ -1180,10 +1180,10 @@ export default function RoomPage() {
           alignItems: "center",
           gap: 10,
           padding: "7px 14px",
-          borderRadius: 999,
-          background: "rgba(38, 28, 12, 0.95)",
-          border: "1px solid rgba(217, 164, 65, 0.7)",
-          color: "#FAF6EE",
+          borderRadius: 2,
+          background: "#2A2321",
+          border: "1.5px solid #D93829",
+          color: "#F5F0E6",
           fontSize: 12,
           boxShadow: "0 6px 20px rgba(0,0,0,0.45)",
           whiteSpace: "nowrap",
@@ -1200,12 +1200,13 @@ export default function RoomPage() {
             disabled={busyAction}
             onClick={() => void sendAction("claim_host")}
             style={{
-              background: "rgba(217,164,65,0.22)",
-              border: "1px solid rgba(217,164,65,0.65)",
-              color: "#F2CA74",
-              borderRadius: 999,
+              background: "#D93829",
+              border: "1px solid #F5F0E6",
+              color: "#FFFFFF",
+              borderRadius: 2,
               padding: "3px 10px",
               fontSize: 11,
+              fontWeight: 700,
               cursor: "pointer",
             }}
           >
@@ -1218,12 +1219,13 @@ export default function RoomPage() {
             disabled={busyAction}
             onClick={() => void sendAction(masterRecoveryAction.action)}
             style={{
-              background: "rgba(217,164,65,0.22)",
-              border: "1px solid rgba(217,164,65,0.65)",
-              color: "#F2CA74",
-              borderRadius: 999,
+              background: "#D93829",
+              border: "1px solid #F5F0E6",
+              color: "#FFFFFF",
+              borderRadius: 2,
               padding: "3px 10px",
               fontSize: 11,
+              fontWeight: 700,
               cursor: "pointer",
             }}
           >

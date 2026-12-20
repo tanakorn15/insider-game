@@ -312,7 +312,7 @@ export function GameplayTabletop({
     QRCode.toDataURL(inviteUrl, {
       width: 220,
       margin: 1,
-      color: { dark: "#0A0A0C", light: "#F2EDE3" },
+      color: { dark: "#1C1917", light: "#F5F0E6" },
     })
       .then((d) => {
         if (active) setQrDataUrl(d);
@@ -633,12 +633,12 @@ export function GameplayTabletop({
         {/* Subtle Giant Hourglass Watermark — Authentic Insider Black Motif */}
         <div className="ib-bg-hourglass" aria-hidden="true">
           <svg width="290" height="420" viewBox="0 0 200 300" fill="none">
-            <line x1="25" y1="20" x2="175" y2="20" stroke="#F2EDE3" strokeWidth="4" />
-            <line x1="25" y1="280" x2="175" y2="280" stroke="#F2EDE3" strokeWidth="4" />
-            <path d="M40 20 L160 20 L106 146 L94 146 Z" stroke="#F2EDE3" strokeWidth="3" />
-            <path d="M40 280 L160 280 L106 154 L94 154 Z" stroke="#F2EDE3" strokeWidth="3" />
-            <path d="M62 72 L138 72 L102 142 L98 142 Z" fill="#E31B2D" />
-            <path d="M54 276 L146 276 L100 226 Z" fill="#E31B2D" />
+            <line x1="25" y1="20" x2="175" y2="20" stroke="#F5F0E6" strokeWidth="4" />
+            <line x1="25" y1="280" x2="175" y2="280" stroke="#F5F0E6" strokeWidth="4" />
+            <path d="M40 20 L160 20 L106 146 L94 146 Z" stroke="#F5F0E6" strokeWidth="3" />
+            <path d="M40 280 L160 280 L106 154 L94 154 Z" stroke="#F5F0E6" strokeWidth="3" />
+            <path d="M62 72 L138 72 L102 142 L98 142 Z" fill="#D93829" />
+            <path d="M54 276 L146 276 L100 226 Z" fill="#D93829" />
           </svg>
         </div>
 
@@ -697,7 +697,7 @@ export function GameplayTabletop({
           {insiderSkipAlert && role === "insider" && (
             <div
               role="alert"
-              className="px-3 py-2 bg-[#2B070C] border-2 border-crimson-bright text-white text-xs font-heading font-bold text-center shrink-0"
+              className="px-3 py-2 bg-[#3A1916] border-2 border-crimson text-ivory text-xs font-heading font-bold text-center shrink-0"
             >
               ⚠ Master เปลี่ยนคำลับใหม่แล้ว! แตะเปิดดูไพ่อีกครั้ง
             </div>
@@ -707,7 +707,7 @@ export function GameplayTabletop({
             <div
               role="dialog"
               aria-label="โหวตเตะผู้เล่น"
-              className="px-3 py-2 bg-[#2B070C] border border-crimson text-white text-xs font-semibold flex flex-wrap items-center justify-between gap-2 shrink-0"
+              className="px-3 py-2 bg-[#3A1916] border border-crimson text-ivory text-xs font-semibold flex flex-wrap items-center justify-between gap-2 shrink-0"
             >
               <span>
                 {activeKickVote.initiatedByName} เสนอโหวตเตะ{" "}
@@ -826,14 +826,21 @@ export function GameplayTabletop({
                       </>
                     ) : (
                       <>
-                        <EyeKeyholeIcon width={96} className="mb-2" />
-                        <div className="font-mono text-xs tracking-[0.26em] text-crimson-bright">
+                        <EyeKeyholeIcon
+                          width={96}
+                          className="mb-2"
+                          outerColor="#F5F0E6"
+                          strokeColor="#1C1917"
+                          accentColor="#1C1917"
+                          pupilColor="#F5F0E6"
+                        />
+                        <div className="mono text-xs tracking-[0.22em] text-ivory/90 font-bold">
                           {isRoleLoading ? "LOADING..." : "SECRET CARD"}
                         </div>
-                        <div className="font-heading text-xl font-extrabold mt-1">
+                        <div className="font-heading text-xl font-extrabold mt-1 text-ivory">
                           บทบาทของคุณ
                         </div>
-                        <div className="text-xs text-ivory/55 mt-1">
+                        <div className="text-xs text-ivory/85 mt-1">
                           {isRoleLoading
                             ? "กำลังรับข้อมูลลับจากเซิร์ฟเวอร์"
                             : "แตะหรือกดค้างเพื่อเปิดไพ่"}
@@ -843,7 +850,7 @@ export function GameplayTabletop({
                   </button>
 
                   {unreadyPlayers.length > 0 && (
-                    <p className="text-[11px] font-mono text-ivory/55 text-center">
+                    <p className="text-xs font-body text-ivory/80 text-center">
                       ยังไม่พร้อม: {unreadyPlayers.map((p) => p.name).join(", ")}
                     </p>
                   )}
@@ -938,12 +945,19 @@ export function GameplayTabletop({
                       </>
                     ) : (
                       <>
-                        <EyeKeyholeIcon width={68} className="mx-auto mb-2 opacity-80" />
+                        <EyeKeyholeIcon
+                          width={68}
+                          className="mx-auto mb-2"
+                          outerColor="#1C1917"
+                          strokeColor="#1C1917"
+                          accentColor="#D93829"
+                          pupilColor="#F5F0E6"
+                        />
                         <div className="ib-card-kicker">SECRET CARD</div>
-                        <div className="font-heading text-2xl font-extrabold mt-1">
+                        <div className="font-heading text-2xl font-extrabold mt-1 text-ink">
                           ???
                         </div>
-                        <div className="text-xs text-ivory/55 mt-1">
+                        <div className="text-xs text-ink-soft mt-1">
                           กดค้างเพื่อแอบดู (แตะสั้น 3 วิ)
                         </div>
                       </>
@@ -958,14 +972,21 @@ export function GameplayTabletop({
                       showToast("การ์ดคำลับถูกล็อกสำหรับชาวบ้าน");
                     }}
                     aria-label="การ์ดคำลับถูกล็อกสำหรับชาวบ้าน"
-                    className="ib-card-dark p-6 text-center w-full max-w-md mx-auto cursor-pointer"
+                    className="op-paper p-6 text-center w-full max-w-md mx-auto cursor-pointer"
                   >
-                    <EyeKeyholeIcon width={68} className="mx-auto mb-2 opacity-80" />
+                    <EyeKeyholeIcon
+                      width={68}
+                      className="mx-auto mb-2"
+                      outerColor="#1C1917"
+                      strokeColor="#1C1917"
+                      accentColor="#D93829"
+                      pupilColor="#F5F0E6"
+                    />
                     <div className="ib-card-kicker">SECRET CARD</div>
-                    <div className="font-heading text-2xl font-extrabold mt-1">
+                    <div className="font-heading text-2xl font-extrabold mt-1 text-ink">
                       ???
                     </div>
-                    <div className="text-xs text-ivory/55 mt-1">
+                    <div className="text-xs text-ink-soft mt-1">
                       กดค้างเพื่อแอบดู (แตะสั้น 3 วิ)
                     </div>
                   </button>
@@ -1028,13 +1049,13 @@ export function GameplayTabletop({
                   </span>
                 </div>
 
-                <div className="ib-card-dark p-5 text-center w-full max-w-md mx-auto">
+                <div className="op-paper p-5 text-center w-full max-w-md mx-auto">
                   <div className="ib-card-kicker">คำลับที่เพิ่งทายถูก</div>
                   <div className="ib-card-divider" />
-                  <div className="font-heading text-4xl font-extrabold text-white leading-tight">
+                  <div className="font-heading text-4xl font-extrabold text-ink leading-tight">
                     {revealedWord}
                   </div>
-                  <div className="text-xs text-ivory/60 mt-2">
+                  <div className="text-xs text-ink-soft mt-2">
                     {guesser ? `ผู้ทายถูก: ${guesser.name} • ` : ""}
                     ใครเป็นคนชี้นำคำตอบอยู่เงียบๆ?
                   </div>
@@ -1314,7 +1335,7 @@ export function GameplayTabletop({
                     </div>
                   )}
 
-                  <div className="w-full bg-[#0A0A0C] text-white border-l-4 border-crimson px-3 py-2.5 flex items-center justify-between font-heading text-sm font-bold">
+                  <div className="w-full bg-ink text-ivory border-l-4 border-crimson px-3 py-2.5 flex items-center justify-between font-heading text-sm font-bold">
                     <span>ใครคือผู้ชักใยตัวจริง?</span>
                     <span className="font-mono text-[10px] text-crimson-bright">
                       SEALED
@@ -1478,11 +1499,11 @@ export function GameplayTabletop({
             role="dialog"
             aria-label="เลือกผู้ที่ทายคำลับถูก"
             onClick={(e) => e.stopPropagation()}
-            className="ib-card-dark w-full max-w-sm p-5 flex flex-col gap-3"
+            className="op-paper w-full max-w-sm p-5 flex flex-col gap-3"
           >
             <div>
               <div className="ib-card-kicker">WORD SOLVED</div>
-              <h2 className="font-heading text-xl font-bold text-white">
+              <h2 className="font-heading text-xl font-extrabold text-ink">
                 ใครเป็นคนทายคำลับถูก?
               </h2>
             </div>
@@ -1501,14 +1522,14 @@ export function GameplayTabletop({
                     className="ib-ballot-row"
                   >
                     <span>{p.name}</span>
-                    <span className="font-mono text-xs text-crimson-bright">เลือก →</span>
+                    <span className="font-heading text-xs font-bold text-crimson">เลือก →</span>
                   </button>
                 ))}
             </div>
             <button
               type="button"
               onClick={() => onSetPickingGuesser(false)}
-              className="ib-nav-btn w-full h-10"
+              className="ib-nav-btn ib-nav-btn--paper w-full h-10"
             >
               ยกเลิก (กลับไปจับเวลาต่อ)
             </button>
@@ -1526,22 +1547,24 @@ export function GameplayTabletop({
             role="dialog"
             aria-label="เมนูและตั้งค่า"
             onClick={(e) => e.stopPropagation()}
-            className="ib-card-dark w-full max-w-sm p-5 flex flex-col gap-3"
+            className="op-paper w-full max-w-sm p-5 flex flex-col gap-2.5"
           >
-            <div className="flex items-center justify-between border-b border-ivory/15 pb-2">
-              <h2 className="font-heading text-lg font-bold text-white">เมนูห้อง {room.code}</h2>
+            <div className="flex items-center justify-between border-b-2 border-ink pb-2.5">
+              <h2 className="font-heading text-lg font-extrabold text-ink">
+                เมนูห้อง <span className="mono">{room.code}</span>
+              </h2>
               <button
                 type="button"
                 onClick={() => setMenuOpen(false)}
-                className="ib-nav-btn"
+                className="ib-nav-btn ib-nav-btn--paper"
                 aria-label="ปิดเมนู"
               >
                 ✕
               </button>
             </div>
-            <button type="button" onClick={onToggleSound} className="px-3 py-2 bg-black border border-ivory/15 flex justify-between text-xs font-heading font-bold">
+            <button type="button" onClick={onToggleSound} className="px-3 py-2 bg-white border border-ink/25 text-ink flex justify-between text-xs font-heading font-bold">
               <span>เสียงเอฟเฟกต์ (SFX)</span>
-              <span>{soundEnabled ? "ON" : "OFF"}</span>
+              <span className={`mono ${soundEnabled ? "text-crimson" : "text-ink-soft"}`}>{soundEnabled ? "ON" : "OFF"}</span>
             </button>
             <button
               type="button"
@@ -1549,34 +1572,34 @@ export function GameplayTabletop({
                 unlockAudio();
                 if (onToggleVoice) onToggleVoice();
               }}
-              className="px-3 py-2 bg-black border border-ivory/15 flex justify-between text-xs font-heading font-bold"
+              className="px-3 py-2 bg-white border border-ink/25 text-ink flex justify-between text-xs font-heading font-bold"
             >
               <span>เสียงพูดประกาศ (TTS)</span>
-              <span>{voiceEnabled ? "ON" : "OFF"}</span>
+              <span className={`mono ${voiceEnabled ? "text-crimson" : "text-ink-soft"}`}>{voiceEnabled ? "ON" : "OFF"}</span>
             </button>
             {voiceStatus.available && voiceStatus.voiceName && (
-              <div className="flex justify-between text-[10.5px] text-ivory/55 px-1">
+              <div className="flex justify-between text-[11px] text-ink-soft px-1">
                 <span>พบเสียงไทย: {voiceStatus.voiceName}</span>
                 <button
                   type="button"
                   onClick={() => speakThaiAnnouncement("ทดสอบเสียงภาษาไทยครับ", true)}
-                  className="underline"
+                  className="underline text-ink font-semibold"
                 >
                   ทดสอบ
                 </button>
               </div>
             )}
-            <button type="button" onClick={onToggleHaptics} className="px-3 py-2 bg-black border border-ivory/15 flex justify-between text-xs font-heading font-bold">
+            <button type="button" onClick={onToggleHaptics} className="px-3 py-2 bg-white border border-ink/25 text-ink flex justify-between text-xs font-heading font-bold">
               <span>สั่นเตือนเวลา</span>
-              <span>{hapticsEnabled ? "ON" : "OFF"}</span>
+              <span className={`mono ${hapticsEnabled ? "text-crimson" : "text-ink-soft"}`}>{hapticsEnabled ? "ON" : "OFF"}</span>
             </button>
-            <button type="button" onClick={onToggleTableAudio} className="px-3 py-2 bg-black border border-ivory/15 flex justify-between text-xs font-heading font-bold">
+            <button type="button" onClick={onToggleTableAudio} className="px-3 py-2 bg-white border border-ink/25 text-ink flex justify-between text-xs font-heading font-bold">
               <span>โหมดเสียงวงโต๊ะ</span>
-              <span>{tableAudioOnly ? "ON" : "OFF"}</span>
+              <span className={`mono ${tableAudioOnly ? "text-crimson" : "text-ink-soft"}`}>{tableAudioOnly ? "ON" : "OFF"}</span>
             </button>
-            <button type="button" onClick={onToggleTraining} className="px-3 py-2 bg-black border border-ivory/15 flex justify-between text-xs font-heading font-bold">
+            <button type="button" onClick={onToggleTraining} className="px-3 py-2 bg-white border border-ink/25 text-ink flex justify-between text-xs font-heading font-bold">
               <span>โหมดฝึกสอน</span>
-              <span>{trainingEnabled ? "ON" : "OFF"}</span>
+              <span className={`mono ${trainingEnabled ? "text-crimson" : "text-ink-soft"}`}>{trainingEnabled ? "ON" : "OFF"}</span>
             </button>
             <div className="grid grid-cols-2 gap-2 pt-1">
               <button
@@ -1585,7 +1608,7 @@ export function GameplayTabletop({
                   setMenuOpen(false);
                   setShareModalOpen(true);
                 }}
-                className="ib-nav-btn"
+                className="ib-nav-btn ib-nav-btn--paper"
               >
                 แชร์ QR
               </button>
@@ -1595,7 +1618,7 @@ export function GameplayTabletop({
                   setMenuOpen(false);
                   setRulesOpen(true);
                 }}
-                className="ib-nav-btn"
+                className="py-2.5 bg-ink text-ivory border-2 border-ink font-heading text-xs font-bold"
               >
                 กติกา
               </button>
@@ -1606,7 +1629,7 @@ export function GameplayTabletop({
                 setMenuOpen(false);
                 setPickingKickTarget(true);
               }}
-              className="ib-nav-btn w-full"
+              className="ib-nav-btn ib-nav-btn--paper w-full"
             >
               โหวตเตะผู้เล่น
             </button>
@@ -1616,7 +1639,7 @@ export function GameplayTabletop({
                 setMenuOpen(false);
                 setConfirmExitOpen(true);
               }}
-              className="ib-nav-btn w-full border-crimson/60 text-crimson-bright"
+              className="w-full py-2.5 bg-white border-2 border-crimson text-crimson font-heading text-xs font-bold"
             >
               ออกจากห้อง
             </button>
@@ -1634,9 +1657,9 @@ export function GameplayTabletop({
             role="dialog"
             aria-label="เลือกผู้เล่นเพื่อโหวตเตะ"
             onClick={(e) => e.stopPropagation()}
-            className="ib-card-dark w-full max-w-sm p-5 flex flex-col gap-2"
+            className="op-paper w-full max-w-sm p-5 flex flex-col gap-2"
           >
-            <h2 className="font-heading text-base font-bold text-white mb-1">
+            <h2 className="font-heading text-base font-extrabold text-ink mb-1">
               เสนอโหวตเตะใครออกจากห้อง?
             </h2>
             {room.players
@@ -1660,7 +1683,7 @@ export function GameplayTabletop({
                     className="ib-ballot-row"
                   >
                     <span>{p.name}</span>
-                    <span className="font-mono text-[10px] text-crimson-bright">
+                    <span className="font-body text-[11px] font-bold text-crimson">
                       {check.ok ? "เสนอเตะ" : check.error}
                     </span>
                   </button>
@@ -1669,7 +1692,7 @@ export function GameplayTabletop({
             <button
               type="button"
               onClick={() => setPickingKickTarget(false)}
-              className="ib-nav-btn w-full mt-1"
+              className="ib-nav-btn ib-nav-btn--paper w-full mt-1"
             >
               ปิด
             </button>
@@ -1734,19 +1757,19 @@ export function GameplayTabletop({
             role="dialog"
             aria-label="ยืนยันออกจากห้อง"
             onClick={(e) => e.stopPropagation()}
-            className="ib-card-dark w-full max-w-xs p-5 flex flex-col gap-3 text-center"
+            className="op-paper w-full max-w-xs p-5 flex flex-col gap-3 text-center"
           >
-            <h2 className="font-heading text-lg font-bold text-white">
-              ออกจากห้อง {room.code}?
+            <h2 className="font-heading text-lg font-extrabold text-ink">
+              ออกจากห้อง <span className="mono">{room.code}</span>?
             </h2>
-            <p className="text-xs text-ivory/65">
+            <p className="text-xs text-ink-soft leading-relaxed">
               หากออกระหว่างเกมอาจกระทบผู้เล่นคนอื่นในวง
             </p>
             <div className="grid grid-cols-2 gap-2">
               <button
                 type="button"
                 onClick={() => setConfirmExitOpen(false)}
-                className="ib-nav-btn h-11"
+                className="ib-nav-btn ib-nav-btn--paper h-11"
               >
                 อยู่ต่อ
               </button>
@@ -1757,7 +1780,7 @@ export function GameplayTabletop({
                   if (onLeaveGame) onLeaveGame();
                   else router.push("/");
                 }}
-                className="h-11 bg-crimson text-white font-heading text-xs font-bold"
+                className="h-11 bg-crimson border-2 border-ink text-white font-heading text-xs font-bold"
               >
                 ออกเลย
               </button>
@@ -1775,7 +1798,13 @@ export function GameplayTabletop({
           className="fixed inset-0 z-[75] flex items-center justify-center bg-black/60 p-6 cursor-pointer"
         >
           <div className="ib-card p-6 text-center max-w-sm w-full flex flex-col items-center gap-2">
-            <EyeKeyholeIcon width={64} />
+            <EyeKeyholeIcon
+              width={64}
+              outerColor="#1C1917"
+              strokeColor="#1C1917"
+              accentColor="#D93829"
+              pupilColor="#F5F0E6"
+            />
             <span className="ib-stamp">
               {celebrationSplash.kind === "word_found"
                 ? "ทายคำลับถูกแล้ว!"
